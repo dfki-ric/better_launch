@@ -1,0 +1,12 @@
+# Comments inside child tables must not end up as function arguments
+
+[ns]
+func = "group"
+namespace = "commented"
+
+[ns.children.grouped]
+func = "node"
+package = ""
+executable = "${env: BL_TEST_LAUNCHFILES}/probe_node.py"
+# This comment describes the name
+name = "grouped"

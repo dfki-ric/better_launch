@@ -1,0 +1,104 @@
+"""Nodes receive their names, namespaces, remaps and parameters as declared, with natural python
+types surviving the trip through the command line."""
+
+import signal
+
+import pytest
+
+from harness import PYTHON, Launch, launchfile, wait_until
+
+
+@pytest.fixture(scope="module")
+def nodes(tmp_path_factory) -> dict[str, dict]:
+    """Run the node_config launchfile once and return the probes' "up" reports by full name."""
+    lp = Launch(
+        [PYTHON, launchfile("node_config.launch.py")], tmp_path_factory.mktemp("cfg")
+    )
+    try:
+        done = lp.wait_for_event(event="done")
+        wait_until(
+            lambda: len(lp.events(event="up")) == done["count"],
+            30,
+            lambda: f"all probes to come up\n{lp.describe()}",
+        )
+        lp.signal(signal.SIGINT)
+        lp.wait()
+        lp.wait_for_no_processes()
+        return {e["fullname"]: e for e in lp.events(event="up")}
+    finally:
+        lp.kill_all()
+
+
+def test_params_keep_their_python_types(nodes):
+    params = nodes["/typed"]["params"]
+    expected = {
+        "int": 1,
+        "float": 2.5,
+        "whole_float": 3.0,
+        "str": "text",
+        "str_with_spaces": "hello world: yes",
+        "numeric_str": "5",
+        "bool_str": "true",
+        "bool": True,
+        "int_list": [1, 2],
+        "float_list": [1.5, 2.5],
+        "str_list": ["a", "b"],
+        "nested.a.b": 1,
+    }
+    for key, value in expected.items():
+        assert params[key] == value, key
+        assert type(params[key]) is type(value), key
+
+
+def test_remaps_and_env(nodes):
+    assert nodes["/typed"]["topic"] == "/remapped"
+    assert nodes["/outer/grouped"]["topic"] == "/outer/talk"
+    assert nodes["/typed"]["env"]["PROBE_CUSTOM"] == "custom"
+
+
+@pytest.mark.parametrize(
+    "fullname",
+    [
+        "/outer/grouped",
+        "/outer/inner/deep/deep",
+        "/absolute/rooted",
+        "/outer/back_in_outer",
+        "/sim/simulated",
+    ],
+)
+def test_groups_define_namespaces(nodes, fullname):
+    assert fullname in nodes
+
+
+def test_use_sim_time_is_inherited_from_group(nodes):
+    assert nodes["/sim/simulated"]["params"]["use_sim_time"] is True
+    assert nodes["/typed"]["params"]["use_sim_time"] is False
+
+
+def test_qualified_params_only_reach_matching_nodes(nodes):
+    params = nodes["/qualified"]["params"]
+    assert params["mine"] == 1
+    assert "theirs" not in params
+
+    params = nodes["/outer/ns_qualified"]["params"]
+    assert params["p"] == 1
+    assert params["everyone"] is True
+
+
+def test_param_files_are_passed_to_the_node(nodes):
+    assert nodes["/from_file"]["params"]["file_param"] == 42
+    assert "not_mine" not in nodes["/from_file"]["params"]
+
+
+def test_load_params_selects_and_parses_a_section(nodes):
+    params = nodes["/loaded"]["params"]
+    assert params["loaded_param"] == "yes"
+    assert params["sci"] == 1000.0 and isinstance(params["sci"], float)
+    assert params["nested.deeper"] is True
+    assert "not_mine" not in params
+
+
+def test_hidden_and_anonymous_names(nodes):
+    assert "/_hidden" in nodes
+    anon = [n for n in nodes if n.startswith("/anon_")]
+    assert len(anon) == 1, sorted(nodes)

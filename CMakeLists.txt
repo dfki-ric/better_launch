@@ -8,20 +8,20 @@ find_package(ament_cmake_python REQUIRED)
 # Examine results with `colcon test-result --all`
 if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
-  set(_pytest_tests
-    tests/test_launcher.py
-    tests/test_ros2_parameter_convert.py
-    tests/test_launch_arg_convert.py
-    # Add other test files here
+
+  # Fast tests of pure logic
+  ament_add_pytest_test(unit_tests tests/unit
+    APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_BINARY_DIR}
+    TIMEOUT 120
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
   )
-  foreach(_test_path ${_pytest_tests})
-    get_filename_component(_test_name ${_test_path} NAME_WE)
-    ament_add_pytest_test(${_test_name} ${_test_path}
-      APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_BINARY_DIR}
-      TIMEOUT 60
-      WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-    )
-  endforeach()
+
+  # Real launches in subprocesses, isolated from other ROS2 systems (see tests/README.md)
+  ament_add_pytest_test(integration_tests tests/integration
+    APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_BINARY_DIR}
+    TIMEOUT 900
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  )
 endif()
 
 install(DIRECTORY examples

@@ -1,0 +1,7 @@
+# Included TOML launchfile
+
+[child_probe]
+func = "node"
+package = ""
+executable = "${env: BL_TEST_LAUNCHFILES}/probe_node.py"
+name = "toml_child_probe"

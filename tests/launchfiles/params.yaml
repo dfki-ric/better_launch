@@ -1,0 +1,15 @@
+from_file:
+  ros__parameters:
+    file_param: 42
+
+loaded:
+  ros__parameters:
+    loaded_param: "yes"
+    # Scientific notation without a dot must still be a float
+    sci: 1e3
+    nested:
+      deeper: true
+
+someone_else:
+  ros__parameters:
+    not_mine: 1
