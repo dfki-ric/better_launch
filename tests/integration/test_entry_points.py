@@ -82,10 +82,6 @@ def test_invalid_arguments_are_rejected(launch, args, error):
     assert not lp.events(event="args")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="launch_this passes a parsed Docstring object as click help text, which crashes",
-)
 def test_help_is_generated_from_signature_and_docstring(launch):
     lp, code = run_args(launch, "--help")
     assert code == 0
@@ -99,6 +95,8 @@ def test_help_is_generated_from_signature_and_docstring(launch):
         "--bl-print-limit",
     ):
         assert text in lp.output, text
+    # The parameters section only appears as option help
+    assert "----------" not in lp.output
 
 
 @pytest.mark.xfail(

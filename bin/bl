@@ -20,7 +20,6 @@ import yaml
 from xml.etree import ElementTree
 import click
 from click.shell_completion import CompletionItem
-from docstring_parser import parse as parse_docstring
 
 from ament_index_python.packages import (
     get_packages_with_prefixes,
@@ -47,6 +46,7 @@ from better_launch.utils.introspection import get_launchfunc_signature_from_file
 from better_launch.utils.click import (
     get_click_options,
     get_click_bl_options,
+    get_command_help,
 )
 
 
@@ -140,14 +140,7 @@ class BetterLaunchPython(LaunchFile):
         options = get_click_options(launch_args)
         options.extend(get_click_bl_options())
 
-        doc = ""
-        if func_doc:
-            parsed_doc = parse_docstring(func_doc)
-            doc = parsed_doc.short_description
-            if parsed_doc.long_description:
-                doc += "\n\n" + parsed_doc.long_description
-
-        return options, doc
+        return options, get_command_help(func_doc)
 
     def __init__(self, filepath: str):
         params, doc = BetterLaunchPython._get_launch_params_and_doc_bl_python(filepath)

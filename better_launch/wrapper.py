@@ -97,15 +97,13 @@ def launch_this(
         sig = inspect.signature(func)
         declared_args = _get_declared_args(sig, func.__doc__)
 
-        func_doc = doc.parse(func.__doc__)
-
         argspec = inspect.getfullargspec(func)
         allow_kwargs = argspec[2] is not None
 
         return _exec_launch_func(
             func,
             declared_args,
-            func_doc,
+            func.__doc__,
             settings=settings,
             join=join,
             manage_foreign_nodes=manage_foreign_nodes,

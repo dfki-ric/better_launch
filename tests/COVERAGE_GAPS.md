@@ -1,6 +1,6 @@
 # Coverage gaps
 
-State of the test suite as of 2026-11-10: 142 passing tests, 25 strict xfails. Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`.
+Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`. Known defects are pinned by strict xfails, see below.
 
 ## What the suite proves
 - Nodes are running and discoverable when `node()` returns, and are started in order.
@@ -8,7 +8,7 @@ State of the test suite as of 2026-11-10: 142 passing tests, 25 strict xfails. T
 - Unresponsive nodes are force killed after `--bl-force-kill-delay`.
 - The launcher exits with its last node, or stays up with `keep_alive`.
 - Nodes receive names, namespaces (including nested and absolute groups), remaps, env, `use_sim_time`, param files, `load_params` results and qualified params as declared. Python types survive the trip, including strings that look like numbers or bools.
-- Launch args are typed, defaulted, required and validated from the function signature. They work identically through `python3 file.py`, `bl` and `ros2 launch`.
+- Launch args are typed, defaulted, required and validated from the function signature, and `--help` is generated from it and the docstring. They work identically through `python3 file.py`, `bl` and `ros2 launch`.
 - Settings resolve with priority CLI > env > launchfile, end to end.
 - better_launch can include better_launch files (args passed, includer's settings and groups apply, executed before `include()` returns) and plain ROS2 files. It can also be included by ROS2 files.
 - TOML launchfiles work with launch args (including required ones), substitutions (`${key}`, `${env: }`, `${eval: }`, nesting), `if`/`unless` and context children.
@@ -24,7 +24,6 @@ State of the test suite as of 2026-11-10: 142 passing tests, 25 strict xfails. T
 | Processes | `on_exit` is called on every termination, while `process()` documents it is called once after respawns | `::test_on_exit_is_called_once_after_respawns` |
 | Processes | `spin()` shuts down as soon as no node is running, which races the respawn of a lone node | `::test_only_node_is_respawned` |
 | Processes | SIGTERM shuts down with timeout 0, which SIGKILLs every node immediately; nodes get no graceful shutdown (e.g. `docker stop`, systemd) | `::test_sigterm_lets_nodes_stop_gracefully` |
-| Launch args | `--help` crashes for launch functions with a docstring (a parsed `Docstring` object is passed as click help) | `test_entry_points.py::test_help_is_generated_from_signature_and_docstring` |
 | Launch args | `**kwargs` becomes a required `--kwargs` option, so such launchfiles cannot run | `::test_extra_kwargs_are_passed_through` |
 | Launch args | `bl`'s static signature parser raises `UnboundLocalError` on parameters without a default, so `bl` cannot run python launchfiles with required args | `::test_bl_runs_launchfiles_with_required_args`, `unit/test_launch_args.py::test_static_parser_handles_required_args` |
 | Launch args | Values from `ros2 launch` are `literal_eval`'d regardless of the declared type (`name:=42` gives an int for a `str` arg, `3` stays int for a `float` arg) | `unit/test_launch_args.py::test_ros2_conversion_respects_declared_type` |

@@ -9,7 +9,7 @@ import click
 import pytest
 
 from better_launch.wrapper import _get_declared_args, _convert_launch_arg
-from better_launch.utils.click import DeclaredArg, get_click_options
+from better_launch.utils.click import DeclaredArg, get_click_options, get_command_help
 from better_launch.utils.introspection import get_launchfunc_signature_from_file
 
 from harness import launchfile
@@ -62,6 +62,12 @@ def test_descriptions_are_taken_from_the_docstring():
     args = declared(launch_func)
     assert args["required"].description == "A required argument."
     assert args["annotated"].description == "An annotated argument."
+
+
+def test_command_help_is_the_docstring_description():
+    assert get_command_help(launch_func.__doc__) == "A launch function."
+    assert get_command_help("Short.\n\nLong text.") == "Short.\n\nLong text."
+    assert get_command_help(None) is None
 
 
 def test_string_annotations_are_resolved():
