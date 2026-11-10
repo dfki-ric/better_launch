@@ -1,8 +1,12 @@
 from typing import Any, Type, Iterable, Callable, Literal, get_origin, get_args
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 import click
 
-from better_launch.utils.settings import Colormode, _update_settings
+from better_launch.utils.settings import (
+    BetterLaunchSettings,
+    setting_flag,
+    setting_envvar,
+)
 
 
 @dataclass
@@ -43,112 +47,37 @@ def get_click_options(declared_args: Iterable[DeclaredArg]) -> list[click.Option
     return options
 
 
-# TODO use click's envvar mechanism
-def get_click_bl_options(expose: bool = False) -> list[click.Option]:
-    """Get the click options specific to better_launch itself.
-
-    Parameters
-    ----------
-    expose : bool, optional
-        If True, click will forward these options to the command callback.
+def get_click_bl_options() -> list[click.Option]:
+    """Get the click options for better_launch's settings. Their values will be passed to the command callback as `bl_<setting>`, see [split_bl_settings][].
 
     Returns
     -------
     list[click.Option]
-        _description_
+        One option per setting.
     """
-    def update_value(ctx: click.Context, param: click.Parameter, value: Any):
-        key = param.name
-        if param.name.startswith(("bl_", "bl-")):
-            key = param.name[3:].replace("-", "_")
-        _update_settings(**{key: value})
-
-    # XXX always keep these synchronized with our Settings class
-    options = [
+    return [
         click.Option(
-            ["--bl-ui"],
-            type=bool,
+            [setting_flag(s), f"bl_{s.name}"],
+            type=s.metadata["type"],
+            # NOTE must be None so that only explicitly passed values override other sources
             default=None,
-            help="Enforce or prevent starting the TUI",
-            expose_value=expose,  # not passed to our run method
-            callback=update_value,
-        ),
-        click.Option(
-            ["--bl-force-kill-delay"],
-            type=float,
-            default=None,
-            help="Time each node process has to terminate before being killed",
-            expose_value=expose,
-            callback=update_value,
-        ),
-        click.Option(
-            ["--bl-colormode"],
-            type=click.types.Choice([c.name for c in Colormode], case_sensitive=False),
-            show_choices=True,
-            default=None,
-            help="Set the logging color mode",
-            expose_value=expose,
-            callback=update_value,
-        ),
-        click.Option(
-            ["--bl-print-limit"],
-            type=int,
-            default=None,
-            help="Cut off messages longer than this when printing to the terminal",
-            expose_value=expose,
-            callback=update_value,
-        ),
-        click.Option(
-            ["--bl-screen-log-level"],
-            type=click.types.Choice(
-                ["debug", "info", "warning", "error", "critical", "fatal"],
-                case_sensitive=False,
-            ),
-            show_choices=True,
-            default=None,
-            help="Only print log messages with at least this severity",
-            expose_value=expose,
-            callback=update_value,
-        ),
-        click.Option(
-            ["--bl-screen-log-format"],
-            type=str,
-            default=None,
-            help="Format used for printing log messages to the terminal",
-            expose_value=expose,
-            callback=update_value,
-        ),
-        click.Option(
-            ["--bl-file-log-level"],
-            type=click.types.Choice(
-                ["debug", "info", "warning", "error", "critical", "fatal"],
-                case_sensitive=False,
-            ),
-            show_choices=True,
-            default=None,
-            help="Only log messages with at least this severity",
-            expose_value=expose,
-            callback=update_value,
-        ),
-        click.Option(
-            ["--bl-file-log-format"],
-            type=str,
-            default=None,
-            help="Format used for writing log messages to the log file",
-            expose_value=expose,
-            callback=update_value,
-        ),
-        click.Option(
-            ["--use-sim-time"],
-            type=bool,
-            default=None,  # NOTE important, see settings._update_settings
-            help="Changes the default use_sim_time setting of the root group",
-            expose_value=expose,
-            callback=update_value,
+            help=f"{s.metadata['help']} (env: {setting_envvar(s)})",
         )
+        for s in fields(BetterLaunchSettings)
     ]
 
-    return options
+
+def split_bl_settings(kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Remove the values of the options from [get_click_bl_options][] from a command callback's kwargs.
+
+    Returns
+    -------
+    dict[str, Any]
+        The removed values keyed by setting name.
+    """
+    return {
+        s.name: kwargs.pop(f"bl_{s.name}", None) for s in fields(BetterLaunchSettings)
+    }
 
 
 def get_click_launch_command(

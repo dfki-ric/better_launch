@@ -6,7 +6,7 @@
 enable = bool
 
 # All better_launch switches accepted by the CLI can be set on the global level, too.
-# As usual, the priority is env < launch file < CLI.
+# As usual, the priority is launch file < env < CLI.
 bl_ui = true
 
 # Comments above any block become help text when run with --help.

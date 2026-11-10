@@ -61,7 +61,7 @@ from better_launch.utils.introspection import (
     find_calling_frame,
     find_launchthis_function,
 )
-from better_launch.utils.settings import Settings, severity_to_loglevel
+from better_launch.utils.settings import get_settings, severity_to_loglevel
 from better_launch.utils.better_logging import LogSink
 from better_launch.utils.random_names import get_unique_word
 from better_launch.utils.glob_dict import glob_dict
@@ -176,7 +176,7 @@ class BetterLaunch(metaclass=BetterLaunchMeta):
 
         # Intentionally not exposed as an init argument, as it wouldn't (and shouldn't)
         # have an effect when an instance is retrieved in an included launch file
-        use_sim_time = Settings().use_sim_time
+        use_sim_time = get_settings().use_sim_time
         self._group_root = Group(None, root_namespace, use_sim_time)
         self._group_stack = [self._group_root]
 
@@ -201,7 +201,7 @@ class BetterLaunch(metaclass=BetterLaunchMeta):
         """
 
         # config_str = "\n".join(
-        #     f"{key}={val}" for key, val in Settings().as_dict().items()
+        #     f"{key}={val}" for key, val in get_settings().as_dict().items()
         # )
         # \x1b[94;20mSettings:\x1b[0m
         # {config_str}
@@ -589,7 +589,9 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
         if not self._sigint_received:
             self.logger.warning("Received (SIGINT), forwarding to child processes...")
             self._sigint_received = True
-            self.shutdown("user interrupt", Settings().force_kill_delay, signal.SIGINT)
+            self.shutdown(
+                "user interrupt", get_settings().force_kill_delay, signal.SIGINT
+            )
         else:
             self.logger.warning("Received (SIGINT) again, escalating to sigterm")
             self._on_sigterm(sig, frame)

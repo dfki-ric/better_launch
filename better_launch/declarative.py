@@ -1,11 +1,12 @@
 from typing import Any
 import inspect
+from dataclasses import fields
 import contextlib
 import logging
 
 from better_launch import BetterLaunch, convenience, gazebo
 from better_launch.wrapper import _exec_launch_func
-from better_launch.utils.settings import Colormode, _update_settings
+from better_launch.utils.settings import Colormode, BetterLaunchSettings, setting_flag
 from better_launch.utils.click import DeclaredArg
 from better_launch.toml.toml_parser import load as load_toml
 from better_launch.toml.substitutions import EvalMode, apply_substitutions
@@ -166,7 +167,8 @@ def _get_toml_args(toml: dict) -> list[DeclaredArg]:
     args = []
 
     for key, val in toml.items():
-        if key.startswith("_"):
+        # bl_ keys are better_launch switches, not launch args
+        if key.startswith(("_", "bl_")):
             continue
 
         if isinstance(val, dict) and "func" in val:
@@ -212,6 +214,8 @@ def launch_toml(
     manage_foreign_nodes: bool = None,
     keep_alive: bool = None,
     allow_kwargs: bool = None,
+    # NOTE for internal use only, raw CLI args to pass in addition to launch_args
+    _argv: list[str] = None,
 ) -> None:
     """Execute a TOML better_launch launchfile.
 
@@ -283,43 +287,22 @@ def launch_toml(
         pass
     # elif toml_format == some_previous_version: ...
 
-    if not BetterLaunch.is_included():
-        if ui is None and "bl_ui" in toml:
-            ui = toml.get("bl_ui")
-            if isinstance(ui, str):
-                ui = bool(ui.lower() in ("true", "enable", "1"))
-
-        if colormode is None and "bl_colormode" in toml:
-            colormode = Colormode[toml["bl_colormode"]]
-
-        if print_limit is None and "bl_print_limit" in toml:
-            print_limit = int(toml["bl_print_limit"])
-
-        if screen_log_level is None and "bl_screen_log_level" in toml:
-            screen_log_level = int(toml["bl_screen_log_level"])
-
-        if screen_log_format is None and "bl_screen_log_format" in toml:
-            screen_log_format = toml["bl_screen_log_format"]
-
-        if file_log_level is None and "bl_file_log_level" in toml:
-            file_log_level = int(toml["bl_file_log_level"])
-
-        if file_log_format is None and "bl_file_log_format" in toml:
-            file_log_format = toml["bl_file_log_format"]
-
-        if use_sim_time is None and "use_sim_time" in toml:
-            use_sim_time = toml["use_sim_time"]
-
-        _update_settings(
-            ui=ui,
-            colormode=colormode,
-            print_limit=print_limit,
-            screen_log_level=screen_log_level,
-            screen_log_format=screen_log_format,
-            file_log_level=file_log_level,
-            file_log_format=file_log_format,
-            use_sim_time=use_sim_time,
-        )
+    settings = {
+        "ui": ui,
+        "colormode": colormode,
+        "print_limit": print_limit,
+        "screen_log_level": screen_log_level,
+        "screen_log_format": screen_log_format,
+        "file_log_level": file_log_level,
+        "file_log_format": file_log_format,
+        "use_sim_time": use_sim_time,
+    }
+    for setting in fields(BetterLaunchSettings):
+        if settings.get(setting.name) is None:
+            # TOML keys mirror the CLI flags, e.g. bl_ui or use_sim_time
+            settings[setting.name] = toml.get(
+                setting_flag(setting)[2:].replace("-", "_")
+            )
 
     if join is None:
         join = toml.get("bl_join", True)
@@ -338,7 +321,7 @@ def launch_toml(
     elif isinstance(eval_mode, str):
         eval_mode = EvalMode(eval_mode)
 
-    argv = []
+    argv = list(_argv or [])
     if launch_args:
         for key, arg in launch_args.items():
             if arg is not None:
@@ -352,6 +335,7 @@ def launch_toml(
         declared_args,
         docstring,
         launchfile=path,
+        settings=settings,
         manage_foreign_nodes=manage_foreign_nodes,
         join=join,
         keep_alive=keep_alive,

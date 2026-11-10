@@ -7,7 +7,7 @@
 Every option listed here can be set in the launchfile, as an environment variable, or passed as a command line argument. The priority order is always `CLI > env > launchfile`. Their names slightly change depending on where you define them:
 
 - In python launchfiles, pass them in lowercase to the [@launch_this](../../reference/better_launch/wrapper/#better_launch.wrapper.launch_this) decorator (e.g. `ui=True`).
-- For [TOML lanuchfiles](../howto/toml.md), define them as global launch arguments and add a `bl_` prefix (so `ui` becomes `bl_ui`).
+- For [TOML lanuchfiles](../howto/toml.md), define them on the global level and add a `bl_` prefix (so `ui` becomes `bl_ui`). Unlike other global keys they are not launch arguments.
 - As environment variables they become uppercase and get a `BL_` prefix (so `ui` becomes `BL_UI`).
 - On the command line they get a `--bl-` prefix and underscores become dashes (so `ui` becomes `--bl-ui`). 
 
@@ -29,11 +29,15 @@ Every option listed here can be set in the launchfile, as an environment variabl
     
     Limits the character length of messages printed to the terminal. No limit if <= 0.
 
-??? example "screen_log_level *(int)*"
+??? example "force_kill_delay *(float)*"
     
-    Only print messages to the terminal if they have at least this severity (based on python's logging module). , as defined in python's logging module (10 = DEBUG, 20 = INFO, etc).
+    Seconds each node process has to terminate on shutdown before it is killed.
 
-??? example "file_log_level *(int)*"
+??? example "screen_log_level *(int | string)*"
+    
+    Only print messages to the terminal if they have at least this severity. Either a level name (case-insensitive, e.g. `debug`, `warning`) or a number as defined in python's logging module (10 = DEBUG, 20 = INFO, etc).
+
+??? example "file_log_level *(int | string)*"
     
     Only write messages to log files if they have at least this severity (see above).
 

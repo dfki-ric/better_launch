@@ -15,13 +15,14 @@ from better_launch.launcher import (
     _bl_singleton_instance,
     _bl_include_args,
 )
-from better_launch.utils.settings import Colormode, Settings, _update_settings
+from better_launch.utils.settings import Colormode, get_settings, init_settings
 from better_launch.utils.better_logging import init_logging
 from better_launch.utils.introspection import find_calling_frame
 from better_launch.utils.click import (
     DeclaredArg,
     get_click_options,
     get_click_bl_options,
+    split_bl_settings,
     get_click_launch_command,
 )
 from better_launch.ros import logging as roslog
@@ -45,7 +46,7 @@ def launch_this(
     join: bool = True,
     keep_alive: bool = False,
 ):
-    """Use this to decorate your launch function. The function will be run automatically. The function is allowed to block even when using the UI.
+    """Use this to decorate your launch function. The decorated function will be run automatically and is allowed to block even when using the UI.
 
     **NOTE:** this decorator cannot be used more than once per module.
 
@@ -81,19 +82,16 @@ def launch_this(
         If True, keep the process alive even when all nodes have stopped.
     """
 
-    # Settings of included launchfiles will be ignored
-    # NOTE be careful not to instantiate BetterLaunch before the launch function has run
-    if not BetterLaunch.is_included():
-        _update_settings(
-            ui=ui,
-            colormode=colormode,
-            print_limit=print_limit,
-            screen_log_level=screen_log_level,
-            screen_log_format=screen_log_format,
-            file_log_level=file_log_level,
-            file_log_format=file_log_format,
-            use_sim_time=use_sim_time,
-        )
+    settings = {
+        "ui": ui,
+        "colormode": colormode,
+        "print_limit": print_limit,
+        "screen_log_level": screen_log_level,
+        "screen_log_format": screen_log_format,
+        "file_log_level": file_log_level,
+        "file_log_format": file_log_format,
+        "use_sim_time": use_sim_time,
+    }
 
     def decoration_helper(func):
         sig = inspect.signature(func)
@@ -108,6 +106,7 @@ def launch_this(
             func,
             declared_args,
             func_doc,
+            settings=settings,
             join=join,
             manage_foreign_nodes=manage_foreign_nodes,
             keep_alive=keep_alive,
@@ -146,7 +145,7 @@ def _init_signal_handlers() -> None:
             # The 9th gate opens
             print("Forced exit")
             sys.exit(-1)
-            #os._exit(-1)  # if we want to be *really* mean to our process
+            # os._exit(-1)  # if we want to be *really* mean to our process
 
     def sigterm_handler(sig, frame):
         threading.Thread(
@@ -203,6 +202,7 @@ def _exec_launch_func(
     func_doc: str = None,
     *,
     launchfile: str = None,
+    settings: dict = None,
     manage_foreign_nodes: bool = False,
     join: bool = True,
     keep_alive: bool = False,
@@ -284,6 +284,9 @@ def _exec_launch_func(
                 f"[NOTE] Launch file {os.path.basename(BetterLaunch._launchfile)} got included from ROS2"
             )
 
+            # No CLI here, but env and launchfile settings still apply
+            init_settings(settings)
+
             # TODO Maybe we shouldn't?
             init_logging(roslog.launch_config)
 
@@ -294,6 +297,7 @@ def _exec_launch_func(
 
     @click.pass_context
     def run(ctx: click.Context, *args, **kwargs):
+        init_settings(settings, split_bl_settings(kwargs))
         init_logging(roslog.launch_config)
 
         if allow_kwargs:
@@ -336,10 +340,10 @@ def _exec_launch_func(
             bl = BetterLaunch()
 
             # The UI will manage spinning itself
-            if join and not Settings().ui:
+            if join and not get_settings().ui:
                 bl.spin(exit_with_last_node=not keep_alive)
 
-        if Settings().ui:
+        if get_settings().ui:
             from better_launch.tui.better_tui import BetterTui
 
             app = BetterTui(

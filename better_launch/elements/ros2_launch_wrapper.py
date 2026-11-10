@@ -30,7 +30,7 @@ def _launchservice_worker(
     launchservice_args: list[Any],
     launch_action_queue: Queue,
     log_queue: Queue,
-    config: settings._Settings,
+    config: settings.BetterLaunchSettings,
 ) -> None:
     """This function will run in a child process and will not have access to any objects already in memory UNLESS they are passed to it as arguments. See the comments for further details."""
     # Makes it easier to tell what's going on in the process table
@@ -65,7 +65,7 @@ def _launchservice_worker(
     import launch
 
     # Synchronize the settings from the host process
-    settings._SETTINGS = config
+    settings._settings = config
 
     # LaunchService is a little stubborn about log formatting and always prepends the node's
     # name and then appends the output format, but this also allows us to capture the actual
@@ -275,7 +275,7 @@ class Ros2LaunchWrapper(AbstractNode):
                 self.launchservice_args,
                 self._launch_action_queue,
                 self._process_log_queue,
-                settings.Settings(),
+                settings.get_settings(),
             ),
             name=self.name,
             daemon=True,

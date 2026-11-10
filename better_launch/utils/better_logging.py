@@ -7,7 +7,7 @@ import enum
 
 import better_launch.ros.logging as roslog
 from .colors import get_contrast_color
-from .settings import Colormode, Settings
+from .settings import Colormode, get_settings
 
 
 # Log format string for ROS so that we can identify and reformat its log messages.
@@ -317,7 +317,7 @@ def configure_logger(
     else:
         output = {LogSink.SCREEN}
 
-    config = Settings()
+    config = get_settings()
     screen_filter = LevelFilter(config.screen_log_level)
     file_filter = LevelFilter(config.file_log_level)
 
@@ -365,7 +365,7 @@ def configure_logger(
 def init_logging(
     log_config: roslog.LaunchConfig,
 ) -> None:
-    config = Settings()
+    config = get_settings()
     if config.colormode == Colormode.DEFAULT:
         src_color = default_source_color
         log_color = None
