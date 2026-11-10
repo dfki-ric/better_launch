@@ -6,7 +6,7 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`. Known defects are pin
 - Nodes are running and discoverable when `node()` returns, and are started in order.
 - SIGINT stops nodes in reverse order. SIGINT, SIGTERM, SIGKILL of the launcher and exceptions in the launch function leave no processes behind.
 - Unresponsive nodes are force killed after `--bl-force-kill-delay`.
-- The launcher exits with its last node, or stays up with `keep_alive`.
+- The launcher exits with its last node, or stays up with `keep_alive`. Node exits are logged and trigger `on_exit`.
 - Nodes receive names, namespaces (including nested and absolute groups), remaps, env, `use_sim_time`, param files, `load_params` results and qualified params as declared. Python types survive the trip, including strings that look like numbers or bools.
 - Launch args are typed, defaulted, required and validated from the function signature, and `--help` is generated from it and the docstring. They work identically through `python3 file.py`, `bl` and `ros2 launch`.
 - Settings resolve with priority CLI > env > launchfile, end to end.
@@ -20,7 +20,7 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`. Known defects are pin
 
 | Area | Defect | Tests |
 |---|---|---|
-| Processes | `Node._watch_process` never sees EOF (`read_stream` does not enqueue `None`), so a process exit is never handled: no respawn, no `on_exit`, no exit log message | `test_process_management.py::test_node_is_respawned`, `::test_on_exit_is_called_once_after_respawns`, `::test_only_node_is_respawned` |
+| Processes | Respawns are started from the watcher thread, and `PR_SET_PDEATHSIG` sends them SIGTERM as soon as that thread exits | `test_process_management.py::test_node_is_respawned`, `::test_on_exit_is_called_once_after_respawns`, `::test_only_node_is_respawned` |
 | Processes | `on_exit` is called on every termination, while `process()` documents it is called once after respawns | `::test_on_exit_is_called_once_after_respawns` |
 | Processes | `spin()` shuts down as soon as no node is running, which races the respawn of a lone node | `::test_only_node_is_respawned` |
 | Processes | SIGTERM shuts down with timeout 0, which SIGKILLs every node immediately; nodes get no graceful shutdown (e.g. `docker stop`, systemd) | `::test_sigterm_lets_nodes_stop_gracefully` |
@@ -42,7 +42,6 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`. Known defects are pin
 ## Risks found but not tested
 - **Default wait times are too short for DDS discovery.** fastrtps discovery took up to 3.6s on the test machine, but `ros_waittime` defaults to 3.0s. `lifecycle_waittime` defaults to 0.01s, so lifecycle nodes may silently not be transitioned. The tests pass explicit larger values; with defaults "interact right after starting" is unreliable.
 - **Service calls have no timeout.** `call_service` only applies its timeout to waiting for the service; `srv.call(req)` blocks forever if a response is lost. Component loading and lifecycle transitions use this path. Not observed in the test runs.
-- **`PR_SET_PDEATHSIG` is tied to the spawning thread, not the process.** Processes started from a thread other than the main thread (respawns from the watcher thread, possibly the TUI) would receive SIGTERM when that thread ends. This can't be verified until respawn works.
 - **Included python launchfiles run with `launcher.py`'s globals**, so their `__file__` is wrong. From code reading; the test launchfiles avoid `__file__` for this reason.
 - **Wrapping a foreign container once raised a `TypeError`** in `compose()` while duplicate node names existed. Not reproduced since.
 - **Undeclared launch configurations reach the launch function.** `generate_launch_description` passes all launch configurations to it, including ones it didn't declare, so a parent ROS2 launchfile with additional configurations would raise a `TypeError` unless the function takes `**kwargs`. From code reading.

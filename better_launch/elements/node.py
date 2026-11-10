@@ -328,7 +328,9 @@ class Node(AbstractNode, LiveParamsMixin):
                         break
                     q.put(line.rstrip("\n\r"))
             except Exception:
-                # Signal error/EOF
+                pass
+            finally:
+                # The watcher only finishes once every stream has signalled EOF or an error
                 q.put(None)
 
         def collect_bundle(q):

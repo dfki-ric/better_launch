@@ -114,6 +114,10 @@ def test_keep_alive_outlives_its_nodes(launch):
     time.sleep(1.0)
     assert lp.proc.poll() is None, "launcher exited although keep_alive=True"
 
+    # The exit was noticed and handled
+    assert len(lp.events(event="on_exit")) == 1
+    assert "Process has finished cleanly" in lp.output
+
     lp.signal(signal.SIGINT)
     lp.wait()
     lp.wait_for_no_processes()
@@ -128,14 +132,14 @@ def test_exception_in_launch_function_stops_started_nodes(launch):
     lp.wait_for_no_processes()
 
 
-# Root cause of the respawn and on_exit failures below
-WATCHER_EOF_BUG = (
-    "Node._watch_process never sees EOF since read_stream does not enqueue None, so process "
-    "exits are never handled"
+# Root cause of the respawn failures below
+PDEATHSIG_BUG = (
+    "respawns are started from the watcher thread and PR_SET_PDEATHSIG kills them as soon as "
+    "that thread exits"
 )
 
 
-@pytest.mark.xfail(strict=True, reason=WATCHER_EOF_BUG)
+@pytest.mark.xfail(strict=True, reason=PDEATHSIG_BUG)
 def test_node_is_respawned(launch):
     lp = launch(PYTHON, launchfile("respawn.launch.py"))
 
@@ -156,8 +160,7 @@ def test_node_is_respawned(launch):
 
 @pytest.mark.xfail(
     strict=True,
-    reason=WATCHER_EOF_BUG
-    + "; also, on_exit is called on every termination rather than "
+    reason=PDEATHSIG_BUG + "; also, on_exit is called on every termination rather than "
     "once after respawns as documented",
 )
 def test_on_exit_is_called_once_after_respawns(launch):
@@ -178,7 +181,7 @@ def test_on_exit_is_called_once_after_respawns(launch):
 
 @pytest.mark.xfail(
     strict=True,
-    reason=WATCHER_EOF_BUG + "; also, spin() shuts down as soon as no node is running, "
+    reason=PDEATHSIG_BUG + "; also, spin() shuts down as soon as no node is running, "
     "which races the respawn",
 )
 def test_only_node_is_respawned(launch):
