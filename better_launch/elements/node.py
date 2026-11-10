@@ -143,6 +143,11 @@ class Node(AbstractNode, LiveParamsMixin):
         self._respawn_retries = 0
         self._process: subprocess.Popen = None
         self._on_exit_callback = on_exit
+        # Set by shutdown so that a deliberate stop is not respawned
+        self._stopping = False
+        # Set while there is no process and none will be respawned
+        self._finished = threading.Event()
+        self._finished.set()
         self.raw = raw
         self.remap_qualifier = remap_qualifier
         self.qualify_all_remaps = qualify_all_remaps
@@ -158,31 +163,32 @@ class Node(AbstractNode, LiveParamsMixin):
     def is_running(self) -> bool:
         return self._process is not None and self._process.poll() is None
 
+    @property
+    def is_finished(self) -> bool:
+        return self._finished.is_set()
+
     def join(self, timeout: float = None) -> int:
-        """Wait for the underlying process to terminate and return its exit code. Returns immediately if the process is not running.
+        """Wait until the node's process has terminated and will not be respawned, then return its exit code. Returns immediately if the node is not running.
 
         Parameters
         ----------
         timeout : float, optional
-            How long to wait for the process to finish. Wait forever if None.
+            How long to wait for the node to finish. Wait forever if None.
 
         Returns
         -------
         int
-            The exit code of the process, or None if it is already terminated.
+            The exit code of the last process, or None if the node was never started.
 
         Raises
         ------
         TimeoutError
-            If a timeout was specified and the process is still running by the time the timeout expires.
+            If a timeout was specified and the node has not finished by the time the timeout expires.
         """
-        proc = self._process
-        if proc:
-            try:
-                # Seems to work here despite setpgrp?
-                return proc.wait(timeout)
-            except subprocess.TimeoutExpired as e:
-                raise TimeoutError from e
+        if not self._finished.wait(timeout):
+            raise TimeoutError(f"Node {self} did not finish within {timeout}s")
+
+        return self._process.returncode if self._process else None
 
     def start(self) -> None:
         from better_launch import BetterLaunch
@@ -197,6 +203,9 @@ class Node(AbstractNode, LiveParamsMixin):
         if self.is_running:
             self.logger.warning(f"Node {self} is already started")
             return
+
+        self._stopping = False
+        self._finished.clear()
 
         try:
             cmd = launcher.find(f"{self.package}/lib", self.executable)
@@ -307,6 +316,7 @@ class Node(AbstractNode, LiveParamsMixin):
             self.logger.error(
                 f"An exception occurred while executing process:\n{traceback.format_exc()}"
             )
+            self._finished.set()
 
     def _watch_process(
         self,
@@ -446,26 +456,41 @@ class Node(AbstractNode, LiveParamsMixin):
 
         finally:
             self.logger.info(f"Terminated: {self}")
+            self._handle_exit(process)
 
-            if self._on_exit_callback:
-                self._on_exit_callback()
+    def _handle_exit(self, process: subprocess.Popen) -> None:
+        from better_launch import BetterLaunch
 
-            # Respawn the process if necessary
-            from better_launch import BetterLaunch
+        def may_respawn() -> bool:
+            return not self._stopping and not BetterLaunch.instance().is_shutdown
 
-            if not BetterLaunch.instance().is_shutdown and (
-                self.max_respawns < 0 or self._respawn_retries < self.max_respawns
-            ):
-                self.logger.info(f"Restarting {repr(self)} after unexpected shutdown")
+        if may_respawn() and (
+            self.max_respawns < 0 or self._respawn_retries < self.max_respawns
+        ):
+            self.logger.info(f"Restarting {self!r} after unexpected shutdown")
 
-                self._respawn_retries += 1
-                if self.respawn_delay > 0.0:
-                    time.sleep(self.respawn_delay)
+            self._respawn_retries += 1
+            if self.respawn_delay > 0.0:
+                time.sleep(self.respawn_delay)
 
+            # A shutdown may have been requested while we were waiting
+            if may_respawn():
                 # Not nice: this will run start from the watcher thread, which will then create
                 # another watcher thread before this one here exits. Should be fine, just not
                 # elegant.
                 self.start()
+                if self._process is not process:
+                    # The new process' watcher takes over
+                    return
+
+        if self._on_exit_callback:
+            try:
+                self._on_exit_callback()
+            except Exception as e:
+                # Otherwise the node would never be finished and we could not shut down
+                self.logger.error(f"on_exit callback failed: {e}")
+
+        self._finished.set()
 
     def shutdown(
         self, reason: str, timeout: float = 0.0, signum: int = signal.SIGTERM
@@ -473,6 +498,7 @@ class Node(AbstractNode, LiveParamsMixin):
         signame = signal.Signals(signum).name
         self.logger.warning(f"Shutting down node: {reason} ({signame})")
 
+        self._stopping = True
         try:
             return self._on_signal(signum, timeout)
         except subprocess.TimeoutExpired:

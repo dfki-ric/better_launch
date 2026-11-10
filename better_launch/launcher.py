@@ -256,7 +256,8 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
                     include_foreign=False,
                 )
 
-                if all(not n.is_running for n in nodes):
+                # Nodes about to be respawned are not finished yet
+                if all(n.is_finished for n in nodes):
                     self.shutdown("all nodes have stopped")
                     break
 

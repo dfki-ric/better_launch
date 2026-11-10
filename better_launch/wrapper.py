@@ -478,7 +478,7 @@ def _expose_ros2_launch_function(
             # We must stay alive until the last node has exited
             bl = BetterLaunch.instance()
             if bl:
-                while any([n for n in bl.get_nodes() if n.is_running]):
+                while not all(n.is_finished for n in bl.get_nodes()):
                     await asyncio.sleep(0.1)
 
         # A bit of an obscure one, but this way we can stay alive even when all other launch

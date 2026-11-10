@@ -213,6 +213,11 @@ class AbstractNode:
         delve(self.params, "")
         return ret
 
+    @property
+    def is_finished(self) -> bool:
+        """Whether this node is not running and will not be restarted by itself (e.g. through a respawn)."""
+        return not self.is_running
+
     def join(self, timeout: float = None) -> None:
         """Join this node and return once it is shut down. Return immediately if it is not running.
 

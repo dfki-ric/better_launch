@@ -6,7 +6,8 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`. Known defects are pin
 - Nodes are running and discoverable when `node()` returns, and are started in order.
 - SIGINT stops nodes in reverse order. SIGINT, SIGTERM, SIGKILL of the launcher and exceptions in the launch function leave no processes behind.
 - Unresponsive nodes are force killed after `--bl-force-kill-delay`.
-- The launcher exits with its last node, or stays up with `keep_alive`. Node exits are logged and trigger `on_exit`.
+- The launcher exits with its last node, or stays up with `keep_alive`. Node exits are logged, nodes are respawned (also when they are the last node), and `on_exit` is called once all respawns are used up. Deliberately stopped nodes and nodes stopped during shutdown are not respawned.
+- Nodes outlive the thread that started them (e.g. `run_later` callbacks).
 - Nodes receive names, namespaces (including nested and absolute groups), remaps, env, `use_sim_time`, param files, `load_params` results and qualified params as declared. Python types survive the trip, including strings that look like numbers or bools.
 - Launch args are typed, defaulted, required and validated from the function signature, and `--help` is generated from it and the docstring. They work identically through `python3 file.py`, `bl` and `ros2 launch`.
 - Settings resolve with priority CLI > env > launchfile, end to end.
@@ -20,10 +21,7 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`. Known defects are pin
 
 | Area | Defect | Tests |
 |---|---|---|
-| Processes | Respawns are started from the watcher thread, and `PR_SET_PDEATHSIG` sends them SIGTERM as soon as that thread exits | `test_process_management.py::test_node_is_respawned`, `::test_on_exit_is_called_once_after_respawns`, `::test_only_node_is_respawned` |
-| Processes | `on_exit` is called on every termination, while `process()` documents it is called once after respawns | `::test_on_exit_is_called_once_after_respawns` |
-| Processes | `spin()` shuts down as soon as no node is running, which races the respawn of a lone node | `::test_only_node_is_respawned` |
-| Processes | SIGTERM shuts down with timeout 0, which SIGKILLs every node immediately; nodes get no graceful shutdown (e.g. `docker stop`, systemd) | `::test_sigterm_lets_nodes_stop_gracefully` |
+| Processes | `shutdown_process` treats a timeout of 0 as "kill now" instead of "don't wait". SIGTERM shuts down with timeout 0, so every node is SIGKILLed immediately and gets no graceful shutdown (e.g. `docker stop`, systemd). `Node.shutdown()` defaults to timeout 0 as well | `test_process_management.py::test_sigterm_lets_nodes_stop_gracefully` |
 | Launch args | `**kwargs` becomes a required `--kwargs` option, so such launchfiles cannot run | `::test_extra_kwargs_are_passed_through` |
 | Launch args | `bl`'s static signature parser raises `UnboundLocalError` on parameters without a default, so `bl` cannot run python launchfiles with required args | `::test_bl_runs_launchfiles_with_required_args`, `unit/test_launch_args.py::test_static_parser_handles_required_args` |
 | Launch args | Values from `ros2 launch` are `literal_eval`'d regardless of the declared type (`name:=42` gives an int for a `str` arg, `3` stays int for a `float` arg) | `unit/test_launch_args.py::test_ros2_conversion_respects_declared_type` |

@@ -4,6 +4,7 @@ import re
 import signal
 import ctypes
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 import psutil
 
 
@@ -13,6 +14,12 @@ FORCE_KILL = getattr(signal, "SIGKILL", -9)
 
 
 # TODO documentation
+
+
+# PR_SET_PDEATHSIG fires when the *thread* that started a process exits, not the process. Node
+# processes are therefore started from this single thread, which lives as long as we do.
+# Otherwise e.g. respawns started from a process watcher thread would be killed right away.
+_spawner_thread = ThreadPoolExecutor(max_workers=1, thread_name_prefix="bl_spawner")
 
 
 def _spawn_node_process_linux(
@@ -28,7 +35,9 @@ def _spawn_node_process_linux(
         libc = ctypes.CDLL("libc.so.6", use_errno=True)
         libc.prctl(PR_SET_PDEATHSIG, signal.SIGTERM)
 
-    return subprocess.Popen(cmd, preexec_fn=setup_process, **kwargs)
+    return _spawner_thread.submit(
+        subprocess.Popen, cmd, preexec_fn=setup_process, **kwargs
+    ).result()
 
 
 def _spawn_node_process_windows(

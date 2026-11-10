@@ -123,6 +123,20 @@ def test_keep_alive_outlives_its_nodes(launch):
     lp.wait_for_no_processes()
 
 
+def test_nodes_outlive_the_thread_that_started_them(launch):
+    lp = launch(PYTHON, launchfile("late_start.launch.py"))
+    lp.wait_for_event(event="started")
+    lp.wait_for_event(event="up", fullname="/late")
+
+    time.sleep(1.0)
+    assert not lp.events(event="stopped"), "node died with its starting thread"
+
+    lp.signal(signal.SIGINT)
+    lp.wait()
+    assert lp.events(event="stopped", fullname="/late")[0]["signal"] == "SIGINT"
+    lp.wait_for_no_processes()
+
+
 def test_exception_in_launch_function_stops_started_nodes(launch):
     lp = launch(PYTHON, launchfile("raises.launch.py"))
 
@@ -132,14 +146,6 @@ def test_exception_in_launch_function_stops_started_nodes(launch):
     lp.wait_for_no_processes()
 
 
-# Root cause of the respawn failures below
-PDEATHSIG_BUG = (
-    "respawns are started from the watcher thread and PR_SET_PDEATHSIG kills them as soon as "
-    "that thread exits"
-)
-
-
-@pytest.mark.xfail(strict=True, reason=PDEATHSIG_BUG)
 def test_node_is_respawned(launch):
     lp = launch(PYTHON, launchfile("respawn.launch.py"))
 
@@ -153,39 +159,53 @@ def test_node_is_respawned(launch):
     assert len(lp.events(event="up", fullname="/phoenix")) == 3
     assert not lp.events(event="stopped", fullname="/phoenix")
 
+    # on_exit is called once all respawns are used up
+    on_exit = lp.events(event="on_exit")
+    assert len(on_exit) == 1
+    assert on_exit[0]["time"] > lp.events(event="exited")[-1]["time"]
+
     lp.signal(signal.SIGINT)
     lp.wait()
     lp.wait_for_no_processes()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=PDEATHSIG_BUG + "; also, on_exit is called on every termination rather than "
-    "once after respawns as documented",
-)
-def test_on_exit_is_called_once_after_respawns(launch):
-    lp = launch(PYTHON, launchfile("respawn.launch.py"))
-    wait_until(
-        lambda: len(lp.events(event="exited", fullname="/phoenix")) == 3,
-        10,
-        lambda: lp.describe(),
+def test_only_node_is_respawned(launch):
+    """The launcher must not exit while its last node is about to be respawned."""
+    lp = launch(PYTHON, launchfile("respawn.launch.py"), "--keeper", "false")
+    assert lp.wait(timeout=15) == 0
+
+    assert len(lp.events(event="exited", fullname="/phoenix")) == 3
+    assert len(lp.events(event="on_exit")) == 1
+    lp.wait_for_no_processes()
+
+
+def test_deliberately_stopped_node_is_not_respawned(launch):
+    lp = launch(
+        PYTHON,
+        launchfile("respawn.launch.py"),
+        "--exit_after",
+        "60",
+        "--stop_after",
+        "1",
     )
-    time.sleep(1.0)
+    lp.wait_for_event(event="stopped", fullname="/phoenix")
+
+    time.sleep(1.5)
+    assert len(lp.events(event="up", fullname="/phoenix")) == 1
+    assert len(lp.events(event="on_exit")) == 1
+
+    lp.signal(signal.SIGINT)
+    lp.wait()
+    lp.wait_for_no_processes()
+
+
+def test_shutdown_does_not_respawn(launch):
+    lp = launch(PYTHON, launchfile("respawn.launch.py"), "--exit_after", "60")
+    lp.wait_for_event(event="up", fullname="/phoenix")
+
     lp.signal(signal.SIGINT)
     lp.wait()
 
-    on_exit = lp.events(event="on_exit")
-    assert len(on_exit) == 1
-    assert on_exit[0]["time"] > lp.events(event="exited")[-1]["time"]
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason=PDEATHSIG_BUG + "; also, spin() shuts down as soon as no node is running, "
-    "which races the respawn",
-)
-def test_only_node_is_respawned(launch):
-    lp = launch(PYTHON, launchfile("respawn.launch.py"), "--keeper", "false")
-    lp.wait(timeout=10)
-
-    assert len(lp.events(event="exited", fullname="/phoenix")) == 3
+    assert len(lp.events(event="up", fullname="/phoenix")) == 1
+    assert "Restarting" not in lp.output
+    lp.wait_for_no_processes()
