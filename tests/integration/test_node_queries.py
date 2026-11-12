@@ -26,19 +26,10 @@ def results(queries) -> dict:
     return queries.events(event="queries")[0]
 
 
-# Root cause of the two failures below
-GROUPED_ORDER_BUG = (
-    "get_nodes collects nodes group by group instead of in order of creation, which shutdown "
-    "relies on"
-)
-
-
-@pytest.mark.xfail(strict=True, reason=GROUPED_ORDER_BUG)
 def test_get_nodes_returns_nodes_in_order_of_creation(results):
     assert results["get_nodes"] == ["/first", "/g/second", "/g/inner/idle", "/third"]
 
 
-@pytest.mark.xfail(strict=True, reason=GROUPED_ORDER_BUG)
 def test_nodes_are_shut_down_in_reverse_order_across_groups(queries):
     stopped = [e["fullname"] for e in queries.events(event="stopped")]
     assert stopped == ["/third", "/g/second", "/first"]

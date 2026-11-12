@@ -355,15 +355,16 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
         list[AbstractNode]
             A list of all nodes, sorted by when they were added.
         """
-        nodes = []
-        groups = self.get_groups()
+        # Node ids reflect the order of creation, regardless of the groups nodes live in
+        group_nodes = [n for g in self.get_groups() for n in g.nodes]
+        group_nodes.sort(key=lambda n: n.node_id)
 
-        for g in groups:
-            for n in g.nodes:
-                nodes.append(n)
-                if include_components and isinstance(n, Composer):
-                    # Components may have been added from outside (e.g. ros2 control load)
-                    nodes.extend(n.managed_components)
+        nodes = []
+        for n in group_nodes:
+            nodes.append(n)
+            if include_components and isinstance(n, Composer):
+                # Components may have been added from outside (e.g. ros2 control load)
+                nodes.extend(n.managed_components)
 
         if include_launch_service and self._ros2_launcher:
             nodes.append(self._ros2_launcher)

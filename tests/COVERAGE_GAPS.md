@@ -4,7 +4,7 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`.
 
 ## What the suite proves
 - Nodes are running and discoverable when `node()` returns, and are started in order.
-- SIGINT and SIGTERM stop nodes gracefully in reverse order. Neither they, a SIGKILL of the launcher, nor exceptions in the launch function leave processes behind.
+- SIGINT and SIGTERM stop nodes gracefully in reverse order, also when they are spread across groups. Neither they, a SIGKILL of the launcher, nor exceptions in the launch function leave processes behind.
 - Unresponsive nodes are force killed after `--bl-force-kill-delay`. `Node.shutdown()` with its default timeout of 0 lets the node stop gracefully.
 - The launcher exits with its last node, or stays up with `keep_alive`. Node exits are logged, nodes are respawned (also when they are the last node), and `on_exit` is called once all respawns are used up. Deliberately stopped nodes and nodes stopped during shutdown are not respawned.
 - Nodes outlive the thread that started them (e.g. `run_later` callbacks).
@@ -26,7 +26,6 @@ When a test for documented behaviour fails because of a defect that is not fixed
 | Area | Defect | Tests |
 |---|---|---|
 | Nodes | `remap_qualifier` qualifies `__ns` and all other remaps with the node's original name, but rcl matches them against the already remapped name. Since better_launch always remaps `__node`, only the name remap takes effect. Fix: qualify `__node` with `remap_qualifier` and everything else with the node's own name | `test_node_configuration.py::test_remap_qualifiers` |
-| Nodes | `get_nodes` collects nodes group by group instead of in order of creation. `shutdown` relies on it, so nodes spread across groups are not shut down in reverse order | `test_node_queries.py::test_get_nodes_returns_nodes_in_order_of_creation`, `::test_nodes_are_shut_down_in_reverse_order_across_groups` |
 | Groups | `find_group_for_namespace` splits absolute namespaces into an empty first segment, so they are never found, and `create=True` adds a group with an empty namespace | `test_node_queries.py::test_find_group_for_absolute_namespace` |
 
 ## Risks found but not tested
