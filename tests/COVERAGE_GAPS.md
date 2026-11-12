@@ -21,7 +21,6 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`. Known defects are pin
 
 | Area | Defect | Tests |
 |---|---|---|
-| Launch args | Values from `ros2 launch` are `literal_eval`'d regardless of the declared type (`name:=42` gives an int for a `str` arg, `3` stays int for a `float` arg) | `unit/test_launch_args.py::test_ros2_conversion_respects_declared_type` |
 | Includes | `include()` of a TOML file calls `_execute_toml` with a path instead of the parsed dict, without `eval_mode`, and `_execute_toml` refuses to run with an existing instance | `test_includes.py::test_toml_include` |
 | TOML | `sanitize` iterates the root table instead of the child, so comments in child tables become function arguments | `test_toml_launch.py::test_comments_in_child_tables_are_ignored` |
 | TOML | Arrays of tables (`[[x.children]]`) are documented but rejected by the parser | `unit/test_toml_parser.py::test_arrays_of_tables` |

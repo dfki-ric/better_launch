@@ -148,17 +148,31 @@ def test_ros2_value_conversion(value, ptype, expected):
     assert _convert_launch_arg(value, ptype) == expected
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="values are literal_eval'd regardless of the declared type, unlike the CLI",
-)
 @pytest.mark.parametrize(
     "value, ptype, expected",
-    [("42", str, "42"), ("True", str, "True"), ("3", float, 3.0)],
+    [
+        ("42", str, "42"),
+        ("True", str, "True"),
+        ("[1]", str, "[1]"),
+        ("3", float, 3.0),
+        ("1e3", float, 1000.0),
+        (" 7 ", int, 7),
+        ("b", Literal["a", "b"], "b"),
+        ("2", Literal[1, 2], 2),
+    ],
 )
 def test_ros2_conversion_respects_declared_type(value, ptype, expected):
     res = _convert_launch_arg(value, ptype)
-    assert res == expected and type(res) is ptype
+    assert res == expected and type(res) is type(expected)
+
+
+@pytest.mark.parametrize(
+    "value, ptype",
+    [("x", int), ("3.5", int), ("many", float), ("c", Literal["a", "b"])],
+)
+def test_ros2_conversion_rejects_invalid_values(value, ptype):
+    with pytest.raises(ValueError):
+        _convert_launch_arg(value, ptype)
 
 
 def test_static_parser_matches_runtime_signature():
@@ -222,7 +236,10 @@ def test_static_parser_matches_runtime(tmp_path, decorator):
     def launch_this(func=None, **kwargs):
         return func if func else lambda f: f
 
-    namespace = {"launch_this": launch_this, "bl": SimpleNamespace(launch_this=launch_this)}
+    namespace = {
+        "launch_this": launch_this,
+        "bl": SimpleNamespace(launch_this=launch_this),
+    }
     exec(source, namespace)
     func = namespace["main"]
     runtime = _get_declared_args(inspect.signature(func), func.__doc__)

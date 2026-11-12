@@ -1,4 +1,4 @@
-from typing import Callable
+from typing import Callable, Literal, get_origin, get_args
 import os
 import sys
 import builtins
@@ -385,7 +385,7 @@ def _exec_launch_func(
 
 
 def _convert_launch_arg(value: str, ptype: type) -> object:
-    """Convert a launch argument provided by ROS2 to a python value, using the declared type of the parameter it will be passed to. Bools accept `true`/`false`, `1`/`0`, `yes`/`no` and `on`/`off` case-insensitively. Any other type is parsed with `literal_eval`, keeping the original string if that fails.
+    """Convert a launch argument provided by ROS2 to a python value, using the declared type of the parameter it will be passed to. Bools accept `true`/`false`, `1`/`0`, `yes`/`no` and `on`/`off` case-insensitively. Strings are kept as they are, ints, floats and `Literal`s are converted just like on the command line. Any other type is parsed with `literal_eval`, keeping the original string if that fails.
 
     Parameters
     ----------
@@ -402,7 +402,7 @@ def _convert_launch_arg(value: str, ptype: type) -> object:
     Raises
     ------
     ValueError
-        If `ptype` is bool and `value` is not a recognized bool spelling.
+        If `value` cannot be converted to `ptype` (bool, int, float or Literal).
     """
     if ptype is bool:
         if isinstance(value, bool):
@@ -423,6 +423,23 @@ def _convert_launch_arg(value: str, ptype: type) -> object:
             return bool_strings[str(value).strip().lower()]
         except KeyError:
             raise ValueError(f"Cannot interpret '{value}' as a bool") from None
+
+    if ptype is str:
+        return value
+
+    if ptype in (int, float):
+        try:
+            return ptype(value)
+        except ValueError:
+            raise ValueError(
+                f"Cannot interpret '{value}' as {ptype.__name__}"
+            ) from None
+
+    if get_origin(ptype) is Literal:
+        for choice in get_args(ptype):
+            if str(choice) == str(value):
+                return choice
+        raise ValueError(f"'{value}' is not one of {get_args(ptype)}")
 
     try:
         return literal_eval(value)
