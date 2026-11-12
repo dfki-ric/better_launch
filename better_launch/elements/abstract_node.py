@@ -4,7 +4,7 @@ import time
 from fnmatch import fnmatch
 
 import better_launch.ros.logging as roslog
-from better_launch.utils.better_logging import LogSink, configure_logger
+from better_launch.utils.better_logging import LogSink, DEFAULT_OUTPUT, configure_logger
 from better_launch.elements.lifecycle_manager import LifecycleManager
 
 
@@ -22,7 +22,7 @@ class AbstractNode:
         params: str | dict[str, Any] = None,
         param_files: str | list[str] = None,
         *,
-        output: LogSink | Iterable[LogSink] | Iterable[str] | str = LogSink.SCREEN,
+        output: LogSink | Iterable[LogSink] | Iterable[str] | str = DEFAULT_OUTPUT,
     ):
         """Base class for all node-like objects.
 

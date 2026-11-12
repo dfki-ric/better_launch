@@ -1,7 +1,9 @@
 """Lifecycle nodes are brought into their target stage, components are loaded into composers, and
 node output is routed as requested. Verified from outside the launch process."""
 
+import re
 import signal
+from pathlib import Path
 
 import pytest
 
@@ -74,13 +76,19 @@ def test_node_output_is_routed(launch):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="roslog.get_logger always attaches the screen handler and configure_logger never "
-    "removes it, so output='none' cannot suppress anything",
-)
-def test_node_output_can_be_suppressed(launch):
+def test_output_sinks_are_exact(launch):
     lp = launch(PYTHON, launchfile("logging.launch.py"))
     assert lp.wait() == 0
+
+    # The launcher tells us where its logs are on exit
+    log_dir = re.search(r"log files were saved at (\S+)", lp.output).group(1)
+    common_log = (Path(log_dir) / "launch.log").read_text()
+
+    # Default: screen and the common log file
     assert "probe says TOKEN_SCREEN" in lp.output
-    assert "probe says TOKEN_NONE" not in lp.output
+    assert "probe says TOKEN_SCREEN" in common_log
+    # "log": only the common log file
+    assert "probe says TOKEN_LOG" not in lp.output
+    assert "probe says TOKEN_LOG" in common_log
+    # "none": nowhere
+    assert "probe says TOKEN_NONE" not in lp.output + common_log

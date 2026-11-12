@@ -1,6 +1,6 @@
 # Coverage gaps
 
-Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`. Known defects are pinned by strict xfails, see below.
+Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`.
 
 ## What the suite proves
 - Nodes are running and discoverable when `node()` returns, and are started in order.
@@ -14,14 +14,15 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`. Known defects are pin
 - better_launch can include python and TOML better_launch files (declared args passed, includer's settings and groups apply, executed before `include()` returns) and plain ROS2 files. It can also be included by ROS2 files.
 - TOML launchfiles work with launch args (including required ones), substitutions (`${key}`, `${env: }`, `${eval: }`, nesting), `if`/`unless` and context children (as subtables or arrays of tables).
 - Lifecycle nodes reach `active` by default or the requested stage. Components are loaded into new and reused containers.
-- Node output reaches the screen attributed to its node.
+- Node output reaches the screen attributed to its node. Output sinks are exact: by default output goes to the screen and the common log file, `log` only to the log file, `none` nowhere.
 - The TOML parser keeps comments as docstrings and supports bare types for required args on top of `tomllib`, without changing the parsed values.
 
 ## Known defects (strict xfails)
 
+None at the moment. When a test for documented behaviour fails because of a defect that is not fixed right away, mark it `xfail(strict=True)` with the root cause as reason and list it here:
+
 | Area | Defect | Tests |
 |---|---|---|
-| Logging | `output="none"` (and `log`/`own_log` alone) cannot suppress screen output, since `roslog.get_logger` always attaches the screen handler | `test_ros_features.py::test_node_output_can_be_suppressed` |
 
 ## Risks found but not tested
 - **Default wait times are too short for DDS discovery.** fastrtps discovery took up to 3.6s on the test machine, but `ros_waittime` defaults to 3.0s. `lifecycle_waittime` defaults to 0.01s, so lifecycle nodes may silently not be transitioned. The tests pass explicit larger values; with defaults "interact right after starting" is unreliable.
@@ -41,7 +42,7 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`. Known defects are pin
 - **Foreign node management** (`manage_foreign_nodes`, `get_foreign_nodes`, `query_nodes` with foreign nodes).
 - **`find()` package resolution**: the tests only use absolute paths. `bl` package and launchfile selection, and shell completion, are untested.
 - **Node options**: `process()`/`exec()`, `use_shell`, `isolate_env`, `prefix_args`, `cmd_args`, `log_level`, `remap_qualifier`, niceness.
-- **Output to log files** (`log`, `own_log`); colormodes, `print_limit` and log formats as rendered.
+- **Own log files** (`own_log`); colormodes, `print_limit` and log formats as rendered.
 - **Shutdown details**: lifecycle FINALIZED transition, component unloading order, shutdown callbacks.
 - **Composition variants**: multithreaded and isolated containers, component remaps and params, intra-process comms.
 - **Include variants**: `pass_launch_func_args=False`, nested includes, includes of TOML from TOML.

@@ -25,6 +25,10 @@ class LogSink(enum.IntEnum):
     NONE = 3
 
 
+# Print to the terminal and write to the common launch log file
+DEFAULT_OUTPUT = (LogSink.SCREEN, LogSink.LOG)
+
+
 default_log_colormap = {
     #  0m: resets all colors and attributes.
     # 20m: resets only attributes (underline, etc.), leaving colors unchanged.
@@ -305,17 +309,12 @@ def configure_logger(
     """Initialize the logging framework.
     """
     # TODO proper docstring
-    if output:
-        if isinstance(output, (str, LogSink)):
-            output = [output]
+    if not output:
+        output = DEFAULT_OUTPUT
+    if isinstance(output, (str, LogSink)):
+        output = [output]
 
-        for idx, sink in enumerate(output):
-            if isinstance(sink, str):
-                output[idx] = LogSink[sink.upper()]
-
-        output = set(output)
-    else:
-        output = {LogSink.SCREEN}
+    output = {LogSink[s.upper()] if isinstance(s, str) else s for s in output}
 
     config = get_settings()
     screen_filter = LevelFilter(config.screen_log_level)
@@ -360,6 +359,13 @@ def configure_logger(
 
                 own_log_handler.setFormatterFor(logger, file_formatter)
                 logger.addHandler(own_log_handler)
+
+    # roslog.get_logger always attaches the screen and common log file handlers, so we have to
+    # remove those that were not requested
+    if LogSink.SCREEN not in output:
+        logger.removeHandler(roslog.launch_config.get_screen_handler())
+    if LogSink.LOG not in output:
+        logger.removeHandler(roslog.launch_config.get_log_file_handler())
 
 
 def init_logging(

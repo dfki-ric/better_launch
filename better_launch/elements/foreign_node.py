@@ -12,7 +12,7 @@ from xml.etree import ElementTree
 
 from ament_index_python.packages import get_packages_with_prefixes
 
-from better_launch.utils.better_logging import LogSink
+from better_launch.utils.better_logging import LogSink, DEFAULT_OUTPUT
 from better_launch.utils.processes import (
     spawn_node_process,
     shutdown_process,
@@ -268,7 +268,7 @@ class ForeignNode(AbstractNode, LiveParamsMixin):
         params: str | dict[str, Any] = None,
         param_files: list[str] = None,
         cmd_args: list[str] = None,
-        output: LogSink | Iterable[LogSink] | Iterable[str] | str = LogSink.SCREEN,
+        output: LogSink | Iterable[LogSink] | Iterable[str] | str = DEFAULT_OUTPUT,
     ):
         """This class is used for representing nodes not managed by this better_launch process.
 

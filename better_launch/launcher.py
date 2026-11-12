@@ -62,7 +62,7 @@ from better_launch.utils.introspection import (
     find_launchthis_function,
 )
 from better_launch.utils.settings import get_settings, severity_to_loglevel
-from better_launch.utils.better_logging import LogSink
+from better_launch.utils.better_logging import LogSink, DEFAULT_OUTPUT
 from better_launch.utils.random_names import get_unique_word
 from better_launch.utils.glob_dict import glob_dict
 from better_launch.utils.processes import find_process_for_node
@@ -1617,7 +1617,7 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
         *,
         env: dict[str, str] = None,
         isolate_env: bool = False,
-        output: LogSink | Iterable[LogSink] | Iterable[str] | str = LogSink.SCREEN,
+        output: LogSink | Iterable[LogSink] | Iterable[str] | str = DEFAULT_OUTPUT,
         anonymous: bool = False,
         on_exit: Callable = None,
         max_respawns: int = 0,
@@ -1642,7 +1642,7 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
         isolate_env : bool, optional
             If True, the process' env will not be inherited from the parent process and only those passed via `env` will be used.
         output : LogSink | Iterable[LogSink] | Iterable[str] | str, optional
-            Determines if and where this process' output should be directed. Defaults to `LogSink.SCREEN`.
+            Determines if and where this process' output should be directed. Defaults to the screen and the common log file.
         anonymous : bool, optional
             If True, the process name will be appended with a unique suffix to avoid name conflicts.
         on_exit : Callable, optional
@@ -1720,7 +1720,7 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
         env: dict[str, str] = None,
         isolate_env: bool = False,
         log_level: int = logging.INFO,
-        output: LogSink | Iterable[LogSink] | Iterable[str] | str = LogSink.SCREEN,
+        output: LogSink | Iterable[LogSink] | Iterable[str] | str = DEFAULT_OUTPUT,
         anonymous: bool = False,
         hidden: bool = False,
         on_exit: Callable = None,
@@ -1887,7 +1887,7 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
         use_sim_time: bool = None,
         autostart_process: bool = True,
         ros_waittime: float = 3.0,
-        output: LogSink | Iterable[LogSink] | Iterable[str] | str = LogSink.SCREEN,
+        output: LogSink | Iterable[LogSink] | Iterable[str] | str = DEFAULT_OUTPUT,
     ) -> Generator[Composer, None, None]:
         """Creates a composer node which can be used to load [Component][]s. Components can be instantiated directly, or preferably via [component][]. Only components can reside within a composer.
 
@@ -2055,7 +2055,7 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
         ros_waittime: float = 3.0,
         lifecycle_waittime: float = 0.01,
         lifecycle_target: LifecycleStage | str = LifecycleStage.ACTIVE,
-        output: LogSink | Iterable[LogSink] | Iterable[str] | str = LogSink.SCREEN,
+        output: LogSink | Iterable[LogSink] | Iterable[str] | str = DEFAULT_OUTPUT,
         **extra_composer_args: dict[str, Any],
     ) -> Component:
         """Create a component and load it into an existing [compose][] context.
@@ -2335,7 +2335,7 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
         self,
         name: str = "LaunchService",
         launchservice_args: list[str] = None,
-        output: LogSink | Iterable[LogSink] | Iterable[str] | str = LogSink.SCREEN,
+        output: LogSink | Iterable[LogSink] | Iterable[str] | str = DEFAULT_OUTPUT,
         start_immediately: bool = True,
     ) -> Ros2LaunchWrapper:
         """Create or retrieve a manager object that can be used for queueing ROS2 launch actions.

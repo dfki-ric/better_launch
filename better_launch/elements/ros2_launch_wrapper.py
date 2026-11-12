@@ -13,6 +13,7 @@ from setproctitle import setproctitle, getproctitle
 
 from better_launch.utils.better_logging import (
     LogSink,
+    DEFAULT_OUTPUT,
     ROSLOG_PATTERN_BL,
     ROSLOG_PATTERN_ROS,
     PrettyLogFormatter,
@@ -153,7 +154,7 @@ class Ros2LaunchWrapper(AbstractNode):
         self,
         name: str = "LaunchService",
         launchservice_args: list[str] = None,
-        output: LogSink | Iterable[LogSink] | Iterable[str] | str = LogSink.SCREEN,
+        output: LogSink | Iterable[LogSink] | Iterable[str] | str = DEFAULT_OUTPUT,
     ):
         """Hosts a separate process running a ROS2 `LaunchService` instance (the main entrypoint of the ROS2 launch system).
 

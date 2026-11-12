@@ -14,3 +14,4 @@ def main():
     env = {"PROBE_EXIT_AFTER": "1"}
     bl.node("", PROBE, "loud", env=env | {"PROBE_PRINT": "TOKEN_SCREEN"})
     bl.node("", PROBE, "quiet", env=env | {"PROBE_PRINT": "TOKEN_NONE"}, output="none")
+    bl.node("", PROBE, "logged", env=env | {"PROBE_PRINT": "TOKEN_LOG"}, output="log")

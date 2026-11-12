@@ -15,7 +15,7 @@ from pprint import pformat
 import json
 import shlex
 
-from better_launch.utils.better_logging import LogSink, ROSLOG_PATTERN_BL
+from better_launch.utils.better_logging import LogSink, DEFAULT_OUTPUT, ROSLOG_PATTERN_BL
 from better_launch.utils.processes import spawn_node_process, shutdown_process, FORCE_KILL
 from .abstract_node import AbstractNode
 from .live_params_mixin import LiveParamsMixin
@@ -41,7 +41,7 @@ class Node(AbstractNode, LiveParamsMixin):
         env: dict[str, str] = None,
         isolate_env: bool = False,
         log_level: int = logging.INFO,
-        output: LogSink | Iterable[LogSink] | Iterable[str] | str = LogSink.SCREEN,
+        output: LogSink | Iterable[LogSink] | Iterable[str] | str = DEFAULT_OUTPUT,
         on_exit: Callable = None,
         max_respawns: int = 0,
         respawn_delay: float = 0.0,
