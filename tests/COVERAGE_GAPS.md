@@ -22,7 +22,6 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`. Known defects are pin
 | Area | Defect | Tests |
 |---|---|---|
 | Launch args | `**kwargs` becomes a required `--kwargs` option, so such launchfiles cannot run | `::test_extra_kwargs_are_passed_through` |
-| Launch args | `bl`'s static signature parser raises `UnboundLocalError` on parameters without a default, so `bl` cannot run python launchfiles with required args | `::test_bl_runs_launchfiles_with_required_args`, `unit/test_launch_args.py::test_static_parser_handles_required_args` |
 | Launch args | Values from `ros2 launch` are `literal_eval`'d regardless of the declared type (`name:=42` gives an int for a `str` arg, `3` stays int for a `float` arg) | `unit/test_launch_args.py::test_ros2_conversion_respects_declared_type` |
 | Includes | `include()` of a TOML file calls `_execute_toml` with a path instead of the parsed dict, without `eval_mode`, and `_execute_toml` refuses to run with an existing instance | `test_includes.py::test_toml_include` |
 | TOML | `sanitize` iterates the root table instead of the child, so comments in child tables become function arguments | `test_toml_launch.py::test_comments_in_child_tables_are_ignored` |
@@ -42,7 +41,6 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`. Known defects are pin
 - **Included python launchfiles run with `launcher.py`'s globals**, so their `__file__` is wrong. From code reading; the test launchfiles avoid `__file__` for this reason.
 - **Wrapping a foreign container once raised a `TypeError`** in `compose()` while duplicate node names existed. Not reproduced since.
 - **Undeclared launch configurations reach the launch function.** `generate_launch_description` passes all launch configurations to it, including ones it didn't declare, so a parent ROS2 launchfile with additional configurations would raise a `TypeError` unless the function takes `**kwargs`. From code reading.
-- **`bl` loses `Literal` choices.** The static parser drops them, so `bl` neither shows nor validates them.
 - **`load_params` has global side effects and inconsistent docs.** It adds a yaml resolver to the global `yaml.SafeLoader` on every call. Its docstring both says it raises and that it returns `{}` for unmatched qualifiers (it returns `{}`). A stripped qualifier matching several sections collapses them into one key.
 - **The TOML docs show the wrong substitution syntax.** `docs/howto/toml.md` documents `${env X}`, but the code requires `${env: X}`, as the examples use.
 - **`find_process_for_node` builds regexes from unescaped names.**

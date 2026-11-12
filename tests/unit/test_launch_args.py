@@ -3,6 +3,7 @@ args and help texts. Values arriving from ROS2 (always strings) are converted to
 types."""
 
 import inspect
+from types import SimpleNamespace
 from typing import Literal
 
 import click
@@ -167,10 +168,57 @@ def test_static_parser_matches_runtime_signature():
     assert args["count"].description == "How many things to count."
 
 
-@pytest.mark.xfail(
-    strict=True, reason="the static parser fails on parameters without a default"
+STATIC_SOURCE = """
+import functools
+from typing import Literal
+
+
+@functools.lru_cache()
+def helper():
+    pass
+
+
+@DECORATOR
+def main(
+    required: int,
+    offset=-1,
+    items=[1, 2],
+    mode: Literal["x", "y"] = "x",
+    path: str = "/tmp",
+    *,
+    kw_required: float,
+    kw: bool = False,
+):
+    \"\"\"A launch function.
+
+    Parameters
+    ----------
+    mode : str
+        Which mode to use.
+    \"\"\"
+"""
+
+
+@pytest.mark.parametrize(
+    "decorator",
+    ["launch_this", "launch_this(ui=True)", "bl.launch_this", "bl.launch_this()"],
 )
-def test_static_parser_handles_required_args():
-    _, sig, doc = get_launchfunc_signature_from_file(launchfile("args.launch.py"))
-    args = {a.name: a for a in _get_declared_args(sig, doc)}
-    assert args["name"].default is DeclaredArg._undefined
+def test_static_parser_matches_runtime(tmp_path, decorator):
+    """bl's static parser must declare the same args as the launch function itself."""
+    source = STATIC_SOURCE.replace("DECORATOR", decorator)
+    path = tmp_path / "test.launch.py"
+    path.write_text(source)
+
+    name, sig, doc = get_launchfunc_signature_from_file(str(path))
+    static = _get_declared_args(sig, doc)
+
+    def launch_this(func=None, **kwargs):
+        return func if func else lambda f: f
+
+    namespace = {"launch_this": launch_this, "bl": SimpleNamespace(launch_this=launch_this)}
+    exec(source, namespace)
+    func = namespace["main"]
+    runtime = _get_declared_args(inspect.signature(func), func.__doc__)
+
+    assert name == "main"
+    assert static == runtime

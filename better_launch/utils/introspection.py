@@ -1,8 +1,9 @@
-from typing import Callable, Any
+from typing import Callable, Any, Literal
 import sys
 import threading
 import ast
 import inspect
+import builtins
 
 
 def find_function_frame(func: Callable) -> inspect.FrameInfo:
@@ -162,6 +163,60 @@ def find_decorated_function_args(decorator_func: Callable) -> dict[str, Any]:
     raise ValueError("Could not determine the decorated function")
 
 
+def _is_launch_this(decorator: ast.expr) -> bool:
+    # Covers @launch_this, @better_launch.launch_this and calls of either
+    if isinstance(decorator, ast.Call):
+        decorator = decorator.func
+
+    if isinstance(decorator, ast.Name):
+        return decorator.id == "launch_this"
+
+    if isinstance(decorator, ast.Attribute):
+        return decorator.attr == "launch_this"
+
+    return False
+
+
+def _resolve_annotation(node: ast.expr) -> Any:
+    """Resolve an annotation without executing any code. Builtin types and `Literal`s of constant values are turned into the actual types, anything else is returned as its source string."""
+    if node is None:
+        return inspect.Parameter.empty
+
+    if isinstance(node, ast.Name) and isinstance(
+        getattr(builtins, node.id, None), type
+    ):
+        return getattr(builtins, node.id)
+
+    if isinstance(node, ast.Subscript):
+        # Literal or typing.Literal
+        target = node.value
+        name = (
+            target.id if isinstance(target, ast.Name) else getattr(target, "attr", None)
+        )
+        if name == "Literal":
+            try:
+                values = ast.literal_eval(node.slice)
+            except ValueError:
+                return ast.unparse(node)
+
+            if not isinstance(values, tuple):
+                values = (values,)
+            return Literal[values]
+
+    return ast.unparse(node)
+
+
+def _resolve_default(node: ast.expr) -> Any:
+    """Resolve a default value without executing any code. Literal values like `-1` or `[1, 2]` are turned into python objects, anything else is returned as its source string."""
+    if node is None:
+        return inspect.Parameter.empty
+
+    try:
+        return ast.literal_eval(node)
+    except ValueError:
+        return ast.unparse(node)
+
+
 def find_launchthis_function(filepath: str) -> ast.FunctionDef:
     """Parses a source file into an AST tree and searches for a function decorated by [better_launch.launch_this][].
 
@@ -187,12 +242,8 @@ def find_launchthis_function(filepath: str) -> ast.FunctionDef:
         if not isinstance(node, ast.FunctionDef):
             continue
 
-        # Check if function is decorated by launch_this
-        for decorator in node.decorator_list:
-            if (
-                isinstance(decorator, ast.Call) and decorator.func.id == "launch_this"
-            ) or (isinstance(decorator, ast.Name) and decorator.id == "launch_this"):
-                return node
+        if any(_is_launch_this(d) for d in node.decorator_list):
+            return node
 
     return None
 
@@ -221,45 +272,35 @@ def get_launchfunc_signature_from_file(
     if not func_node:
         return None, None, None
 
-    # Extract function signature
+    args = func_node.args
     params = []
-    for idx, arg in enumerate(func_node.args.args):
-        arg_name = arg.arg
-        annotation = inspect.Parameter.empty
-        if arg.annotation:
-            annotation = ast.unparse(arg.annotation)
-        
-        # Extract default value
-        defaults_offset = len(func_node.args.args) - len(func_node.args.defaults)
-        if idx >= defaults_offset:
-            default_node = func_node.args.defaults[idx - defaults_offset]
-            if isinstance(default_node, ast.Constant):
-                default = default_node.value
-            else:
-                default = ast.unparse(default_node)
 
+    def add_param(arg: ast.arg, kind: inspect._ParameterKind, default: ast.expr = None):
         params.append(
             inspect.Parameter(
-                arg_name,
-                inspect.Parameter.POSITIONAL_OR_KEYWORD,
-                annotation=annotation,
-                default=default,
+                arg.arg,
+                kind,
+                annotation=_resolve_annotation(arg.annotation),
+                default=_resolve_default(default),
             )
         )
 
-    # Handle *args
-    if func_node.args.vararg:
-        params.append(
-            inspect.Parameter(
-                func_node.args.vararg.arg, inspect.Parameter.VAR_POSITIONAL
-            )
-        )
+    # Defaults belong to the last positional parameters
+    positional = [(a, inspect.Parameter.POSITIONAL_ONLY) for a in args.posonlyargs]
+    positional += [(a, inspect.Parameter.POSITIONAL_OR_KEYWORD) for a in args.args]
+    defaults = [None] * (len(positional) - len(args.defaults)) + args.defaults
+    for (arg, kind), default in zip(positional, defaults):
+        add_param(arg, kind, default)
 
-    # Handle **kwargs
-    if func_node.args.kwarg:
-        params.append(
-            inspect.Parameter(func_node.args.kwarg.arg, inspect.Parameter.VAR_KEYWORD)
-        )
+    if args.vararg:
+        add_param(args.vararg, inspect.Parameter.VAR_POSITIONAL)
+
+    # Required keyword-only parameters have None as their default
+    for arg, default in zip(args.kwonlyargs, args.kw_defaults):
+        add_param(arg, inspect.Parameter.KEYWORD_ONLY, default)
+
+    if args.kwarg:
+        add_param(args.kwarg, inspect.Parameter.VAR_KEYWORD)
 
     try:
         doc = ast.get_docstring(func_node)

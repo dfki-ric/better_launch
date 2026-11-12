@@ -176,10 +176,6 @@ def test_bl_help_shows_launch_args(launch):
 
 
 @pytest.mark.skipif(BL is None, reason="bl script not on PATH")
-@pytest.mark.xfail(
-    strict=True,
-    reason="bl's static signature parser fails on parameters without a default",
-)
 def test_bl_runs_launchfiles_with_required_args(launch):
     lp = launch(BL, launchfile("args.launch.py"), "--name", "required")
     assert lp.wait() == 0, lp.output
