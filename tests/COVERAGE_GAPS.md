@@ -16,7 +16,7 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`.
 - better_launch can include python and TOML better_launch files (declared args passed, includer's settings and groups apply, executed before `include()` returns) and plain ROS2 files. It can also be included by ROS2 files.
 - TOML launchfiles work with launch args (including required ones), substitutions (`${key}`, `${env: }`, `${eval: }`, nesting), `if`/`unless` and context children (as subtables or arrays of tables).
 - Lifecycle nodes reach `active` by default or the requested stage. Components are loaded into new and reused containers.
-- All output reaches better_launch attributed to its node: ROS logs, prints, non-ROS processes (tracebacks stay together), nodes with their own log format or an isolated env, and ROS logs of nodes from included ROS2 launchfiles. Output sinks are exact: by default output goes to the screen and the common log file, `log` only to the log file, `own_log` only to the node's own file, `none` nowhere. Screen and file log levels apply to the severity of ROS log messages, output of unknown severity is never filtered, `print_limit` only affects the screen, log files contain no color codes, and `colormode none` produces none on screen either.
+- All output reaches better_launch: python loggers of launchfiles and libraries, and attributed to its node: ROS logs, prints, non-ROS processes (tracebacks stay together), nodes with their own log format or an isolated env, and ROS logs of nodes from included ROS2 launchfiles. Output sinks are exact: by default output goes to the screen and the common log file, `log` only to the log file, `own_log` only to the node's own file, `none` nowhere. Screen and file log levels apply to the severity of ROS log messages, output of unknown severity is never filtered, `print_limit` only affects the screen, log files contain no color codes, and `colormode none` produces none on screen either.
 - The TOML parser keeps comments as docstrings and supports bare types for required args on top of `tomllib`, without changing the parsed values.
 
 ## Known defects (strict xfails)
@@ -25,7 +25,6 @@ When a test for documented behaviour fails because of a defect that is not fixed
 
 | Area | Defect | Tests |
 |---|---|---|
-| Logging | Importing better_launch installs a logger class with `propagate=False`, so python loggers of launchfiles and libraries are never handled | `::test_python_logging_reaches_screen_and_log` |
 | Logging | The injected `RCUTILS_CONSOLE_OUTPUT_FORMAT` has no `{name}`, so output is attributed to the process instead of the node (e.g. ROS2 launch's process name, or a container instead of its components) | `::test_ros_logs_of_included_ros2_nodes_are_attributed_to_the_node` |
 | Logging | ROS2 launch writes `log` output of its nodes (stdout by default) to its own log files in the launch service process, bypassing better_launch | `::test_stdout_of_included_ros2_nodes_reaches_better_launch_logs` |
 

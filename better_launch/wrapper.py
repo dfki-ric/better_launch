@@ -25,7 +25,6 @@ from better_launch.utils.click import (
     split_bl_settings,
     get_click_launch_command,
 )
-from better_launch.ros import logging as roslog
 
 
 _is_launcher_defined = "__better_launch_this_defined"
@@ -295,7 +294,7 @@ def _exec_launch_func(
             init_settings(settings)
 
             # TODO Maybe we shouldn't?
-            init_logging(roslog.launch_config)
+            init_logging()
 
             _expose_ros2_launch_function(launch_func, declared_args)
             return
@@ -305,7 +304,7 @@ def _exec_launch_func(
     @click.pass_context
     def run(ctx: click.Context, *args, **kwargs):
         init_settings(settings, split_bl_settings(kwargs))
-        init_logging(roslog.launch_config)
+        init_logging()
 
         if allow_kwargs:
             # If the launch func defines a **kwarg we can pass all extra arguments to it, with

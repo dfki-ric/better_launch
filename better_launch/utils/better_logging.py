@@ -1,18 +1,44 @@
+"""Logging for better_launch. All output ends up on the screen and in log files, formatted
+consistently:
+
+- [init_logging][] sets up the shared screen and log file handlers according to the settings and
+  attaches them to the root logger, so that loggers not managed by better_launch (e.g. of
+  libraries used in a launchfile) are handled as well.
+- [get_logger][] returns a logger whose output goes exactly to the requested [LogSink][]s.
+- Output of node processes is turned into log records by [parse_output][] and
+  [make_output_record][]. [ROS_LOG_ENV][] asks ROS2 nodes to use a format we can parse.
+"""
+
 from typing import Any, Callable, Iterable
 import os
 import re
+import sys
 import copy
+import socket
 import logging
+import logging.handlers
+import warnings
 from datetime import datetime
 import enum
 
-import better_launch.ros.logging as roslog
 from .colors import get_contrast_color
-from .settings import Colormode, get_settings, severity_to_loglevel
+from .settings import (
+    Colormode,
+    get_settings,
+    severity_to_loglevel,
+    default_screen_format,
+    default_file_format,
+)
 
 
 # Log format string for ROS so that we can identify and reformat its log messages.
 ROSLOG_PATTERN_ROS = "%%{severity}%%{time}%%{message}"
+
+# Env vars for node processes so that their output can be parsed
+ROS_LOG_ENV = {
+    "RCUTILS_CONSOLE_OUTPUT_FORMAT": ROSLOG_PATTERN_ROS,
+    "RCUTILS_COLORIZED_OUTPUT": "0",
+}
 
 # Regular expression matching ROSLOG_PATTERN_ROS
 ROSLOG_PATTERN_BL = r"%%(?P<levelname>\w+)%%(?P<created>[\d.]+)%%(?P<msg>[\s\S]*)"
@@ -146,40 +172,6 @@ default_log_colormap = {
 
 # A nice amber for all logging sources
 default_source_color = 222
-
-
-# Taken from ROS2's logging.handlers. Since that module replaces itself this function is not
-# accessible from the outside.
-def _with_per_logger_formatting(cls):
-    """Add per logger formatting capabilities to the given logging.Handler."""
-
-    class _trait(cls):
-        """A logging.Handler subclass to enable per logger formatting."""
-
-        def __init__(self, *args, **kwargs):
-            super(_trait, self).__init__(*args, **kwargs)
-            self._formatters = {}
-
-        def setFormatterFor(self, logger, formatter):
-            """Set formatter for a given logger instance or logger name."""
-            logger_name = logger if isinstance(logger, str) else logger.name
-            self._formatters[logger_name] = formatter
-
-        def unsetFormatterFor(self, logger):
-            """Unset formatter for a given logger instance or logger name, if any."""
-            logger_name = logger if isinstance(logger, str) else logger.name
-            if logger_name in self._formatters:
-                del self._formatters[logger_name]
-
-        def format(self, record):  # noqa
-            if record.name in self._formatters:
-                formatter = self._formatters[record.name]
-                return formatter.format(record)
-            return super(_trait, self).format(record)
-
-    _trait.__name__ = cls.__name__
-    _trait.__doc__ = cls.__doc__
-    return _trait
 
 
 class PrettyLogFormatter(logging.Formatter):
@@ -349,9 +341,6 @@ class RecordForwarder(logging.Handler):
             cb(record)
 
 
-RecordForwarder = _with_per_logger_formatting(RecordForwarder)
-
-
 class StubbornHandler(logging.Handler):
     """This handler resists the common changes ROS2 attempts to make for its logging so that our formatters can work properly.
 
@@ -394,7 +383,9 @@ class SeverityFilter(logging.Filter):
         self.level = level
 
     def filter(self, record: logging.LogRecord) -> bool:
-        return not getattr(record, "known_severity", True) or record.levelno >= self.level
+        return (
+            not getattr(record, "known_severity", True) or record.levelno >= self.level
+        )
 
 
 def set_level(handler: logging.Handler, level: int) -> None:
@@ -413,71 +404,196 @@ def set_level(handler: logging.Handler, level: int) -> None:
     handler.addFilter(SeverityFilter(level))
 
 
+# The following functions for the log directory are taken from ROS2 launch, so that the log
+# directories follow the same layout:
+# https://github.com/ros2/launch/blob/rolling/launch/launch/logging/__init__.py
+#
+# Copyright 2019 Open Source Robotics Foundation, Inc.
+# Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0)
+
+
+def _get_logging_directory() -> str:
+    """Use $ROS_LOG_DIR if set and not empty, otherwise $ROS_HOME/log, using ~/.ros for ROS_HOME
+    if not set or empty."""
+    log_dir = os.environ.get("ROS_LOG_DIR")
+    if not log_dir:
+        log_dir = os.environ.get("ROS_HOME")
+        if not log_dir:
+            log_dir = os.path.join("~", ".ros")
+        log_dir = os.path.join(log_dir, "log")
+    return os.path.normpath(os.path.expanduser(log_dir))
+
+
+def _make_unique_log_dir(*, base_path: str) -> str:
+    """Make a unique directory for logging below base_path and return its path."""
+    while True:
+        now = datetime.now()
+        datetime_str = now.strftime("%Y-%m-%d-%H-%M-%S-%f")
+        log_dirname = f"{datetime_str}-{socket.gethostname()}-{os.getpid()}"
+        log_dir = os.path.join(base_path, log_dirname)
+        if not os.path.isdir(log_dir):
+            os.makedirs(log_dir, exist_ok=True)
+            return log_dir
+
+
+def _renew_latest_log_dir(*, log_dir: str) -> bool:
+    """Point the 'latest' symlink next to log_dir to it. Return False if that's not possible."""
+    base_dir = os.path.dirname(log_dir)
+    latest_dir = os.path.join(base_dir, "latest")
+    if os.path.lexists(latest_dir):
+        if not os.path.islink(latest_dir):
+            return False
+        os.unlink(latest_dir)
+    os.symlink(log_dir, latest_dir, target_is_directory=True)
+    return True
+
+
+# End of ROS2 launch code
+
+
+class _StdoutHandler(logging.StreamHandler):
+    """Writes to whatever sys.stdout is at the time of writing. The TUI replaces sys.stdout after
+    logging has been set up, and output must still go through its replacement."""
+
+    def __init__(self):
+        super().__init__(sys.stdout)
+
+    @property
+    def stream(self):
+        return sys.stdout
+
+    @stream.setter
+    def stream(self, value):
+        pass
+
+
+# Shared by all loggers, see init_logging
+_screen_handler = _StdoutHandler()
+_screen_handler.setFormatter(PrettyLogFormatter(default_screen_format))
+_file_formatter = PrettyLogFormatter(default_file_format, strip_message_colors=True)
+_file_handlers: dict[str, logging.Handler] = {}
+_log_dir: str = None
+
+
+def get_log_dir() -> str:
+    """Get the directory for this run's log files, creating it on first call.
+
+    Returns
+    -------
+    str
+        The log directory's path, following the layout of ROS2 launch.
+    """
+    global _log_dir
+    if _log_dir is None:
+        _log_dir = _make_unique_log_dir(base_path=_get_logging_directory())
+        try:
+            if not _renew_latest_log_dir(log_dir=_log_dir):
+                warnings.warn("Cannot create a symlink to latest log directory")
+        except OSError as e:
+            warnings.warn(f"Cannot create a symlink to latest log directory: {e}")
+    return _log_dir
+
+
+def get_screen_handler() -> logging.Handler:
+    """Get the handler printing to the screen.
+
+    Returns
+    -------
+    logging.Handler
+        The handler shared by all loggers printing to the screen.
+    """
+    return _screen_handler
+
+
+def get_log_file_handler(file_name: str = "launch.log") -> logging.Handler:
+    """Get the handler writing to the given log file, creating it if necessary.
+
+    Parameters
+    ----------
+    file_name : str, optional
+        The log file's path relative to [get_log_dir][]. Defaults to the common log file.
+
+    Returns
+    -------
+    logging.Handler
+        The handler for the log file. Always the same for the same file name.
+    """
+    if file_name not in _file_handlers:
+        path = os.path.join(get_log_dir(), file_name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if os.name == "nt":
+            handler = logging.FileHandler(path, encoding="utf-8")
+        else:
+            # Reopens the file if it was rotated, e.g. by logrotate
+            handler = logging.handlers.WatchedFileHandler(path, encoding="utf-8")
+        handler.setFormatter(_file_formatter)
+        _file_handlers[file_name] = handler
+    return _file_handlers[file_name]
+
+
 def configure_logger(
     logger: logging.Logger,
     output: LogSink | Iterable[LogSink] | Iterable[str] | str = None,
-    screen_formatter: logging.Formatter = None,
-    file_formatter: logging.Formatter = None,
 ) -> None:
-    """Initialize the logging framework.
+    """Make a logger's output go exactly to the requested sinks.
+
+    Parameters
+    ----------
+    logger : logging.Logger
+        The logger to configure. Any handlers it had before are replaced.
+    output : LogSink | Iterable[LogSink] | Iterable[str] | str, optional
+        Where the logger's output should go: `screen` to print to the terminal, `log` to write
+        to the common log file, `own_log` to write to a log file of its own, and `none` to not
+        write any output anywhere. Defaults to [DEFAULT_OUTPUT][].
     """
-    # TODO proper docstring
     if not output:
         output = DEFAULT_OUTPUT
     if isinstance(output, (str, LogSink)):
         output = [output]
-
     output = {LogSink[s.upper()] if isinstance(s, str) else s for s in output}
 
-    for sink in output:
-        if sink == LogSink.SCREEN:
-            screen_handler = roslog.launch_config.get_screen_handler()
-            if screen_handler not in logger.handlers:
-                if not screen_formatter:
-                    screen_formatter = roslog.launch_config.screen_formatter
+    handlers = []
+    if LogSink.SCREEN in output:
+        handlers.append(get_screen_handler())
+    if LogSink.LOG in output:
+        handlers.append(get_log_file_handler())
+    if LogSink.OWN_LOG in output:
+        # We use namespaces for nesting the logfile in a directory structure
+        logfile = logger.name.strip("/").replace("/", os.path.sep) + ".log"
+        own_log_handler = get_log_file_handler(logfile)
+        set_level(own_log_handler, get_settings().file_log_level)
+        handlers.append(own_log_handler)
 
-                screen_handler.setFormatterFor(logger, screen_formatter)
-                logger.addHandler(screen_handler)
-
-        elif sink == LogSink.LOG:
-            common_log_handler = roslog.launch_config.get_log_file_handler()
-            if common_log_handler not in logger.handlers:
-                if not file_formatter:
-                    file_formatter = roslog.launch_config.file_formatter
-
-                common_log_handler.setFormatterFor(logger, file_formatter)
-                logger.addHandler(common_log_handler)
-
-        elif sink == LogSink.OWN_LOG:
-            # Make sure the logfile is not in /
-            logfile = logger.name.strip("/").replace("/", os.path.sep) + ".log"
-
-            # We use namespaces for nesting the logfile in a directory structure
-            os.makedirs(
-                os.path.join(roslog.launch_config.log_dir, os.path.dirname(logfile)),
-                exist_ok=True,
-            )
-
-            own_log_handler = roslog.launch_config.get_log_file_handler(logfile)
-            set_level(own_log_handler, get_settings().file_log_level)
-            if own_log_handler not in logger.handlers:
-                if not file_formatter:
-                    file_formatter = roslog.launch_config.file_formatter
-
-                own_log_handler.setFormatterFor(logger, file_formatter)
-                logger.addHandler(own_log_handler)
-
-    # roslog.get_logger always attaches the screen and common log file handlers, so we have to
-    # remove those that were not requested
-    if LogSink.SCREEN not in output:
-        logger.removeHandler(roslog.launch_config.get_screen_handler())
-    if LogSink.LOG not in output:
-        logger.removeHandler(roslog.launch_config.get_log_file_handler())
+    logger.handlers = handlers
+    # Loggers without our handlers end up at the root logger instead
+    logger.propagate = False
 
 
-def init_logging(
-    log_config: roslog.LaunchConfig,
-) -> None:
+def get_logger(
+    name: str, output: LogSink | Iterable[LogSink] | Iterable[str] | str = None
+) -> logging.Logger:
+    """Get a logger whose output goes exactly to the requested sinks (see [configure_logger][]).
+
+    Parameters
+    ----------
+    name : str
+        The logger's name.
+    output : LogSink | Iterable[LogSink] | Iterable[str] | str, optional
+        Where the logger's output should go. Defaults to [DEFAULT_OUTPUT][].
+
+    Returns
+    -------
+    logging.Logger
+        The configured logger.
+    """
+    logger = logging.getLogger(name)
+    configure_logger(logger, output)
+    return logger
+
+
+def init_logging() -> None:
+    """Set up the shared log handlers and formatters according to the current settings. Should be
+    called once before anything is logged."""
     config = get_settings()
     if config.colormode == Colormode.DEFAULT:
         src_color = default_source_color
@@ -497,22 +613,30 @@ def init_logging(
     else:
         raise ValueError(f"Invalid colormode {config.colormode}")
 
-    # We'll handle formatting and color ourselves, just get the nodes to comply
-    os.environ["RCUTILS_CONSOLE_OUTPUT_FORMAT"] = ROSLOG_PATTERN_ROS
-    os.environ["RCUTILS_COLORIZED_OUTPUT"] = "0"
-
-    log_config.level = logging.INFO
-
-    log_config.screen_formatter = PrettyLogFormatter(
-        format=config.screen_log_format,
-        source_colors=src_color,
-        log_colors=log_color,
-        max_message_length=config.print_limit,
-    )
-    log_config.file_formatter = PrettyLogFormatter(
+    global _file_formatter
+    _file_formatter = PrettyLogFormatter(
         format=config.file_log_format, strip_message_colors=True
     )
+    for handler in _file_handlers.values():
+        handler.setFormatter(_file_formatter)
 
-    # Applies to all loggers using these handlers
-    set_level(log_config.get_screen_handler(), config.screen_log_level)
-    set_level(log_config.get_log_file_handler(), config.file_log_level)
+    screen_handler = get_screen_handler()
+    screen_handler.setFormatter(
+        PrettyLogFormatter(
+            format=config.screen_log_format,
+            source_colors=src_color,
+            log_colors=log_color,
+            max_message_length=config.print_limit,
+        )
+    )
+    set_level(screen_handler, config.screen_log_level)
+
+    file_handler = get_log_file_handler()
+    set_level(file_handler, config.file_log_level)
+
+    # Loggers not managed by better_launch (e.g. of libraries) end up here
+    root = logging.getLogger()
+    for handler in (screen_handler, file_handler):
+        if handler not in root.handlers:
+            root.addHandler(handler)
+    root.setLevel(min(config.screen_log_level, config.file_log_level))

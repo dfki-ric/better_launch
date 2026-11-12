@@ -3,8 +3,7 @@ import signal
 import time
 from fnmatch import fnmatch
 
-import better_launch.ros.logging as roslog
-from better_launch.utils.better_logging import LogSink, DEFAULT_OUTPUT, configure_logger
+from better_launch.utils.better_logging import LogSink, DEFAULT_OUTPUT, get_logger
 from better_launch.elements.lifecycle_manager import LifecycleManager
 
 
@@ -78,8 +77,7 @@ class AbstractNode:
         self._param_files: list[str] = param_files or []
         self._lifecycle_manager: LifecycleManager = None
 
-        self.logger = roslog.get_logger(self.fullname)
-        configure_logger(self.logger, output)
+        self.logger = get_logger(self.fullname, output)
 
     @property
     def node_id(self) -> int:

@@ -62,12 +62,16 @@ from better_launch.utils.introspection import (
     find_launchthis_function,
 )
 from better_launch.utils.settings import get_settings, severity_to_loglevel
-from better_launch.utils.better_logging import LogSink, DEFAULT_OUTPUT
+from better_launch.utils.better_logging import (
+    LogSink,
+    DEFAULT_OUTPUT,
+    get_logger,
+    get_log_dir,
+)
 from better_launch.utils.random_names import get_unique_word
 from better_launch.utils.glob_dict import glob_dict
 from better_launch.utils.processes import find_process_for_node
 from better_launch.ros.ros_adapter import ROSAdapter
-from better_launch.ros import logging as roslog
 
 _bl_singleton_instance = "__better_launch_instance"
 _bl_include_args = "__better_launch_include_args"
@@ -161,8 +165,8 @@ class BetterLaunch(metaclass=BetterLaunchMeta):
                 BetterLaunch._launchfile = frame.filename
             name = os.path.basename(BetterLaunch._launchfile)
 
-        # roslog.launch_config must be setup before instantiation of BetterLaunch
-        self.logger = roslog.get_logger(name)
+        # init_logging must have been called before instantiation of BetterLaunch
+        self.logger = get_logger(name)
 
         if launch_args is not None:
             BetterLaunch._launch_func_args = launch_args
@@ -215,7 +219,7 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
 {self.launchfile}
 
 \x1b[94;20mLogs:\x1b[0m
-{roslog.launch_config.log_dir}
+{get_log_dir()}
 
 \x1b[94;20mTakeoff in 3... 2... 1...\x1b[0m
 
@@ -275,7 +279,7 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
                 pass
 
         print(
-            f"\n => \x1b[94;20mReminder:\x1b[0m log files were saved at {roslog.launch_config.log_dir}"
+            f"\n => \x1b[94;20mReminder:\x1b[0m log files were saved at {get_log_dir()}"
         )
 
     def get_unique_name(self, name: str = "", check_running_nodes: bool = True) -> str:

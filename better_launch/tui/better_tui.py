@@ -29,7 +29,7 @@ from better_launch.elements import (
     Component as ComponentNode,
     LifecycleStage,
 )
-import better_launch.ros.logging as roslog
+from better_launch.utils.better_logging import get_screen_handler
 
 from better_launch.tui.footer_menu import FooterMenu
 
@@ -231,7 +231,7 @@ class BetterTui:
             self.launch_func()
 
             # Doing this earlier will mess up screen output somehow
-            log_handler: logging.Handler = roslog.launch_config.get_screen_handler()
+            log_handler: logging.Handler = get_screen_handler()
             log_handler.addFilter(self.log_filter)
 
             bl = BetterLaunch.wait_for_instance()
@@ -318,7 +318,7 @@ class BetterTui:
         """
         self.prev_log_level = self.log_level
         self.log_level = level
-        handler: logging.Handler = roslog.launch_config.get_screen_handler()
+        handler: logging.Handler = get_screen_handler()
         handler.setLevel(level.level)
 
     def _menu_cancel(self) -> None:

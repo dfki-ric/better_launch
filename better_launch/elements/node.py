@@ -17,6 +17,7 @@ import shlex
 from better_launch.utils.better_logging import (
     LogSink,
     DEFAULT_OUTPUT,
+    ROS_LOG_ENV,
     parse_output,
     make_output_record,
 )
@@ -275,7 +276,8 @@ class Node(AbstractNode, LiveParamsMixin):
             if self.isolate_env:
                 final_env = self.env
             else:
-                final_env = dict(os.environ) | self.env
+                # Ask ROS2 nodes for a log format we can parse, unless overridden
+                final_env = dict(os.environ) | ROS_LOG_ENV | self.env
 
             # All args must be strings
             final_cmd = [str(s) for s in final_cmd]

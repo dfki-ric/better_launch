@@ -14,7 +14,7 @@ from setproctitle import setproctitle, getproctitle
 from better_launch.utils.better_logging import (
     LogSink,
     DEFAULT_OUTPUT,
-    ROSLOG_PATTERN_ROS,
+    ROS_LOG_ENV,
     RecordForwarder,
     StubbornHandler,
 )
@@ -69,8 +69,7 @@ def _launchservice_worker(
     # name and then appends the output format, but this also allows us to capture the actual
     # source of the message
     # NOTE this must be compatible with ROSLOG_PATTERN
-    os.environ["RCUTILS_CONSOLE_OUTPUT_FORMAT"] = ROSLOG_PATTERN_ROS
-    os.environ["RCUTILS_COLORIZED_OUTPUT"] = "0"
+    os.environ.update(ROS_LOG_ENV)
 
     def handle_record(record: logging.LogRecord) -> None:
         try:

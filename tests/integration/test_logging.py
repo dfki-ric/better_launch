@@ -114,10 +114,6 @@ def test_output_of_non_ros_processes(default_run):
     ), "\n".join(lines[start : end + 1])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="importing better_launch installs a logger class with propagate=False, so loggers outside of better_launch are never handled (only python's last resort handler prints them)",
-)
 def test_python_logging_reaches_screen_and_log(default_run):
     assert "python logs TOKEN_PYLOG" in default_run.screen
     assert "python logs TOKEN_PYLOG" in default_run.common_log
