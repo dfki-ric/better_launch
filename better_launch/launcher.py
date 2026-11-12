@@ -574,7 +574,8 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
 
         g = self.group_root
 
-        for part in namespace.split("/"):
+        # Skip empty parts, e.g. from a leading '/' of an absolute namespace
+        for part in [p for p in namespace.split("/") if p]:
             child = g.children.get(part)
             if not child:
                 if not create:

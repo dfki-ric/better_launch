@@ -60,14 +60,11 @@ def test_groups(results):
     assert results["group_missing"] is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a leading '/' yields an empty first segment, so absolute namespaces are not found "
-    "(and create=True adds a group with an empty namespace)",
-)
 def test_find_group_for_absolute_namespace(results):
     assert results["group_absolute"] == "/g/inner"
     assert results["group_created"] == "/new/branch"
+    # No group with an empty namespace was created along the way
+    assert results["groups_after_create"] == ["/", "/g", "/g/inner", "/new", "/new/branch"]
 
 
 def test_unique_names(results):

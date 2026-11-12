@@ -44,4 +44,5 @@ def main():
         group_missing=group_ns(bl.find_group_for_namespace("/nope")),
         group_created=group_ns(bl.find_group_for_namespace("/new/branch", create=True)),
         unique_names=[bl.get_unique_name("x") for _ in range(5)],
+        groups_after_create=sorted(group_ns(g) for g in bl.get_groups()),
     )
