@@ -1,7 +1,14 @@
 # Included TOML launchfile
 
+# Passed by the includer
+extra = 0
+
+# Not passed by the includer
+unused = "untouched"
+
 [child_probe]
 func = "node"
 package = ""
 executable = "${env: BL_TEST_LAUNCHFILES}/probe_node.py"
 name = "toml_child_probe"
+params = { extra = "${extra}", unused = "${unused}" }

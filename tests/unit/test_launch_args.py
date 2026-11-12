@@ -10,6 +10,7 @@ import click
 import pytest
 
 from better_launch.wrapper import _get_declared_args, _convert_launch_arg
+from better_launch.declarative import include_toml
 from better_launch.utils.click import DeclaredArg, get_click_options, get_command_help
 from better_launch.utils.introspection import get_launchfunc_signature_from_file
 
@@ -246,3 +247,10 @@ def test_static_parser_matches_runtime(tmp_path, decorator):
 
     assert name == "main"
     assert static == runtime
+
+
+def test_included_toml_requires_its_required_args(tmp_path):
+    path = tmp_path / "child.launch.toml"
+    path.write_text("required = int\n")
+    with pytest.raises(ValueError, match="required"):
+        include_toml(str(path), {"unrelated": 1})

@@ -37,11 +37,6 @@ def test_better_launch_include(launch):
     assert lp.events(event="stopped", fullname="/inc/child_probe")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="include() passes the TOML path to _execute_toml, which expects the parsed dict, an "
-    "eval_mode, and no existing BetterLaunch instance",
-)
 def test_toml_include(launch):
     lp = launch(
         PYTHON,
@@ -49,10 +44,15 @@ def test_toml_include(launch):
         "--target",
         "include_child.launch.toml",
     )
+    lp.wait_for_event(event="marker", step="after")
     probe = lp.wait_for_event(event="up")
     stop(lp)
 
+    assert [m["step"] for m in lp.events(event="marker")] == ["before", "after"]
     assert probe["fullname"] == "/inc/toml_child_probe"
+    # Only declared args are passed on, the others keep their defaults
+    assert probe["params"]["extra"] == 5
+    assert probe["params"]["unused"] == "untouched"
 
 
 def test_ros2_include(launch):

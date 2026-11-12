@@ -2225,9 +2225,9 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
         try:
             if file_path.lower().endswith(".toml"):
                 # TOML launchfile
-                from better_launch.declarative import _execute_toml
+                from better_launch.declarative import include_toml
 
-                _execute_toml(file_path, **include_args)
+                include_toml(file_path, include_args)
             elif file_path.lower().endswith(".py") and find_launchthis_function(
                 file_path
             ):

@@ -11,7 +11,7 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`. Known defects are pin
 - Nodes receive names, namespaces (including nested and absolute groups), remaps, env, `use_sim_time`, param files, `load_params` results and qualified params as declared. Python types survive the trip, including strings that look like numbers or bools.
 - Launch args are typed, defaulted, required and validated from the function signature, and `--help` is generated from it and the docstring. They work identically through `python3 file.py`, `bl` and `ros2 launch`.
 - Settings resolve with priority CLI > env > launchfile, end to end.
-- better_launch can include better_launch files (args passed, includer's settings and groups apply, executed before `include()` returns) and plain ROS2 files. It can also be included by ROS2 files.
+- better_launch can include python and TOML better_launch files (declared args passed, includer's settings and groups apply, executed before `include()` returns) and plain ROS2 files. It can also be included by ROS2 files.
 - TOML launchfiles work with launch args (including required ones), substitutions (`${key}`, `${env: }`, `${eval: }`, nesting), `if`/`unless` and context children.
 - Lifecycle nodes reach `active` by default or the requested stage. Components are loaded into new and reused containers.
 - Node output reaches the screen attributed to its node.
@@ -21,7 +21,6 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`. Known defects are pin
 
 | Area | Defect | Tests |
 |---|---|---|
-| Includes | `include()` of a TOML file calls `_execute_toml` with a path instead of the parsed dict, without `eval_mode`, and `_execute_toml` refuses to run with an existing instance | `test_includes.py::test_toml_include` |
 | TOML | `sanitize` iterates the root table instead of the child, so comments in child tables become function arguments | `test_toml_launch.py::test_comments_in_child_tables_are_ignored` |
 | TOML | Arrays of tables (`[[x.children]]`) are documented but rejected by the parser | `unit/test_toml_parser.py::test_arrays_of_tables` |
 | TOML | A comment inside a multiline array turns the value into a garbage string | `::test_comments_inside_multiline_arrays` |
