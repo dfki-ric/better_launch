@@ -1,6 +1,7 @@
 """Parameters: conversion of python values for ROS2, flattening and qualifier matching of node
 params, and loading params from yaml files."""
 
+import copy
 import logging
 from types import SimpleNamespace
 
@@ -8,6 +9,7 @@ import pytest
 
 from better_launch.launcher import BetterLaunch
 from better_launch.elements.abstract_node import AbstractNode
+from better_launch.utils.glob_dict import glob_dict
 
 
 def flat_params(params: dict, namespace: str = "/", name: str = "talker", **kwargs):
@@ -75,11 +77,6 @@ def test_namespace_qualifiers_are_matched():
     assert params == {"a": 1, "c": 3, "d": 4}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="when qualifiers are dropped (always for namespaced nodes) the node name is not "
-    "matched, so params meant for other nodes leak in",
-)
 def test_dropped_qualifiers_still_match_node_names():
     params = flat_params(
         {
@@ -150,17 +147,54 @@ def test_load_params_qualifier_selects_sections(load_params):
     }
 
 
-@pytest.mark.xfail(strict=True, reason="a leading '**' does not match any tokens")
 def test_load_params_double_star_matches_any_prefix(load_params):
     assert load_params(
         NODE_PARAMS, qualifier="**/listener", strip_qualifiers=False
     ) == {"robot/listener/ros__parameters": {"rate": 20}}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="stripping the qualifier from plain params leaves an empty key instead of the "
-    "inner dict",
-)
 def test_load_params_strips_qualifier_from_plain_params(load_params):
     assert load_params("nested:\n  value: 1\n", qualifier="nested") == {"value": 1}
+
+
+def test_load_params_merges_sections_stripped_to_the_same_key(load_params):
+    params = load_params(
+        "a/node:\n  x: 1\nb/node:\n  y: 2\n", qualifier="*/node", strip_qualifiers=True
+    )
+    assert params == {"x": 1, "y": 2}
+
+
+GLOB_DATA = {
+    "**": {"no": "dstar", "test": "dstar"},
+    "a": {"b": {"c": "hit", "d": "excl"}, "x": "excl"},
+    "a/b": {"c": "hit2", "d": "excl"},
+    "docs": {"readme": "hit", "guide": "hit"},
+    "logs": {"2024": {"jan": "hit", "feb": "hit"}},
+    "other": "excl",
+}
+DSTAR = {"**": {"no": "dstar", "test": "dstar"}}
+
+
+@pytest.mark.parametrize(
+    "pattern, expected",
+    [
+        # Everything in a, including compound keys
+        ("a", DSTAR | {"a": GLOB_DATA["a"], "a/b": GLOB_DATA["a/b"]}),
+        # Exact match excludes siblings
+        ("a/b/c", DSTAR | {"a": {"b": {"c": "hit"}}, "a/b": {"c": "hit2"}}),
+        # Terminal wildcard
+        ("a/b/*", DSTAR | {"a": {"b": GLOB_DATA["a"]["b"]}, "a/b": GLOB_DATA["a/b"]}),
+        # Double star matches all descendants
+        ("logs/**", DSTAR | {"logs": GLOB_DATA["logs"]}),
+        # Star with a specific child
+        ("*/b/c", {"a": {"b": {"c": "hit"}}, "a/b": {"c": "hit2"}}),
+        # Leading double star with a specific child. Wildcard sections apply to all nodes,
+        # so they are kept entirely
+        ("**/test", DSTAR),
+        ("**/b/c", DSTAR | {"a": {"b": {"c": "hit"}}, "a/b": {"c": "hit2"}}),
+        # Wildcard sections match unknown keys
+        ("z", DSTAR),
+    ],
+)
+def test_glob_dict(pattern, expected):
+    assert glob_dict(copy.deepcopy(GLOB_DATA), pattern, strip=False) == expected

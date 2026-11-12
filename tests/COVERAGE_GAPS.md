@@ -21,9 +21,6 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`. Known defects are pin
 
 | Area | Defect | Tests |
 |---|---|---|
-| Params | With dropped qualifiers (always the case for namespaced nodes) the node name part is not matched, so params meant for other nodes leak in | `unit/test_params.py::test_dropped_qualifiers_still_match_node_names` |
-| Params | A leading `**` in a `load_params` qualifier does not match | `::test_load_params_double_star_matches_any_prefix` |
-| Params | Stripping a qualifier from plain (non-`ros__parameters`) params leaves an empty key | `::test_load_params_strips_qualifier_from_plain_params` |
 | Logging | `output="none"` (and `log`/`own_log` alone) cannot suppress screen output, since `roslog.get_logger` always attaches the screen handler | `test_ros_features.py::test_node_output_can_be_suppressed` |
 
 ## Risks found but not tested
@@ -32,7 +29,7 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`. Known defects are pin
 - **Included python launchfiles run with `launcher.py`'s globals**, so their `__file__` is wrong. From code reading; the test launchfiles avoid `__file__` for this reason.
 - **Wrapping a foreign container once raised a `TypeError`** in `compose()` while duplicate node names existed. Not reproduced since.
 - **Undeclared launch configurations reach the launch function.** `generate_launch_description` passes all launch configurations to it, including ones it didn't declare, so a parent ROS2 launchfile with additional configurations would raise a `TypeError` unless the function takes `**kwargs`. From code reading.
-- **`load_params` has global side effects and inconsistent docs.** It adds a yaml resolver to the global `yaml.SafeLoader` on every call. Its docstring both says it raises and that it returns `{}` for unmatched qualifiers (it returns `{}`). A stripped qualifier matching several sections collapses them into one key.
+- **`load_params` has global side effects and inconsistent docs.** It adds a yaml resolver to the global `yaml.SafeLoader` on every call. Its docstring both says it raises and that it returns `{}` for unmatched qualifiers (it returns `{}`). A stripped qualifier matching several sections merges them, so later sections win for params of the same name.
 - **The TOML docs show the wrong substitution syntax.** `docs/howto/toml.md` documents `${env X}`, but the code requires `${env: X}`, as the examples use.
 - **`find_process_for_node` builds regexes from unescaped names.**
 

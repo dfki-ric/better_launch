@@ -198,6 +198,15 @@ class AbstractNode:
                         if not fnmatch(self.namespace, ns_qualifier):
                             return
 
+                        if (
+                            drop_qualifiers
+                            and node_qualifier
+                            and not fnmatch(self.name, node_qualifier)
+                        ):
+                            # Unqualified this param would apply to us, but it is meant for
+                            # another node
+                            return
+
                         if not drop_qualifiers and node_qualifier:
                             # On the command line ROS only allows the name for qualification,
                             # which is fine since we already used the full qualifier for matching
