@@ -141,6 +141,10 @@ def shutdown_process(
 
     send_signal_to_ptree(proc.pid, signum)
 
+    # Not waiting means the process gets no time to react, so we must not force kill it either
+    if timeout is not None and timeout <= 0.0:
+        return proc.poll()
+
     try:
         ret = proc.wait(timeout)
         return ret

@@ -27,4 +27,4 @@ def main(keeper: bool = True, exit_after: float = 1.0, stop_after: float = 0.0):
     )
 
     if stop_after > 0.0:
-        bl.run_later(stop_after, phoenix.shutdown, "deliberate stop", 3.0)
+        bl.run_later(stop_after, phoenix.shutdown, "deliberate stop")

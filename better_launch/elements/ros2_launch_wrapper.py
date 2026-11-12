@@ -315,6 +315,11 @@ class Ros2LaunchWrapper(AbstractNode):
 
         # This is a multiprocessing.Process, so we can't use shutdown_process here
         send_signal_to_ptree(self.pid, signum)
+
+        # Not waiting means the process gets no time to react, so we must not force kill it either
+        if timeout is not None and timeout <= 0.0:
+            return mproc.exitcode
+
         mproc.join(timeout)
 
         if mproc.is_alive():

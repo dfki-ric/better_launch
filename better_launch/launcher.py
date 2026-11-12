@@ -602,13 +602,14 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
             try:
                 self.logger.critical("(SIGTERM) received again, terminating process")
             finally:
-                sys.exit(-1)
+                # Calling sys.exit would only raise an exception in this thread
+                os._exit(-1)
 
         self._sigterm_received = True
-        self.logger.error("Using (SIGTERM) can result in orphaned processes!")
-
-        # Final chance for the processes to shut down, but we will no longer wait
-        self.shutdown("received (SIGTERM)", 0.0, signal.SIGTERM)
+        self.logger.warning("Received (SIGTERM), forwarding to child processes...")
+        self.shutdown(
+            "received (SIGTERM)", get_settings().force_kill_delay, signal.SIGTERM
+        )
 
         if not self.is_shutdown:
             self._shutdown_future.cancel()

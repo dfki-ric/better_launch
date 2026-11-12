@@ -29,43 +29,22 @@ def test_node_is_running_and_discoverable_when_node_returns(launch):
     lp.wait()
 
 
-def test_sigint_stops_nodes_in_reverse_order_without_orphans(launch):
+@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
+def test_signals_stop_nodes_in_reverse_order_without_orphans(launch, signum):
     lp = launch(PYTHON, launchfile("three_probes.launch.py"))
     lp.wait_for_event(event="node_returned", name="third")
 
-    lp.signal(signal.SIGINT)
+    lp.signal(signum)
     assert lp.wait() == 0
 
     stopped = lp.events(event="stopped")
     assert names(stopped) == ["third", "second", "first"]
-    assert {e["signal"] for e in stopped} == {"SIGINT"}
+    assert {e["signal"] for e in stopped} == {signal.Signals(signum).name}
     lp.wait_for_no_processes()
 
 
-def test_sigterm_leaves_no_orphans(launch):
-    lp = launch(PYTHON, launchfile("three_probes.launch.py"))
-    lp.wait_for_event(event="node_returned", name="third")
-
-    lp.signal(signal.SIGTERM)
-    lp.wait()
-    lp.wait_for_no_processes()
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="SIGTERM shuts down with timeout 0, which force kills every node immediately",
-)
-def test_sigterm_lets_nodes_stop_gracefully(launch):
-    lp = launch(PYTHON, launchfile("three_probes.launch.py"))
-    lp.wait_for_event(event="node_returned", name="third")
-
-    lp.signal(signal.SIGTERM)
-    lp.wait()
-
-    assert names(lp.events(event="stopped")) == ["third", "second", "first"]
-
-
-def test_unresponsive_node_is_force_killed_after_delay(launch):
+@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
+def test_unresponsive_node_is_force_killed_after_delay(launch, signum):
     lp = launch(
         PYTHON,
         launchfile("three_probes.launch.py"),
@@ -77,7 +56,7 @@ def test_unresponsive_node_is_force_killed_after_delay(launch):
     lp.wait_for_event(event="node_returned", name="third")
 
     start = time.monotonic()
-    lp.signal(signal.SIGINT)
+    lp.signal(signum)
     lp.wait()
     elapsed = time.monotonic() - start
 
@@ -188,7 +167,9 @@ def test_deliberately_stopped_node_is_not_respawned(launch):
         "--stop_after",
         "1",
     )
-    lp.wait_for_event(event="stopped", fullname="/phoenix")
+    stopped = lp.wait_for_event(event="stopped", fullname="/phoenix")
+    # Node.shutdown() lets the node stop gracefully by default
+    assert stopped["signal"] == "SIGTERM"
 
     time.sleep(1.5)
     assert len(lp.events(event="up", fullname="/phoenix")) == 1
