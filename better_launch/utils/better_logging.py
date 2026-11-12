@@ -110,13 +110,17 @@ def parse_output(lines: Iterable[str]) -> list[tuple[int, float, str, str]]:
                     msg = f"[{name}] {msg}"
             else:
                 source = "/" + name.replace(".", "/")
-            messages.append([level, float(match["created"]), source, msg])
+            messages.append((level, float(match["created"]), source, [msg]))
         elif messages:
-            messages[-1][3] += "\n" + line
+            messages[-1][3].append(line)
         else:
-            messages.append([None, None, None, line])
+            messages.append((None, None, None, [line]))
 
-    return [tuple(m) for m in messages]
+    # Joining once avoids quadratic costs for large bursts of output
+    return [
+        (level, created, source, "\n".join(text))
+        for level, created, source, text in messages
+    ]
 
 
 # The last line of tracebacks of nodes that were interrupted by a shutdown request

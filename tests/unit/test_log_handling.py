@@ -2,6 +2,7 @@
 
 import io
 import sys
+import time
 import logging
 
 import pytest
@@ -123,3 +124,15 @@ def test_interruption_tracebacks_are_recognized(last_line, expected):
     )
     assert get_interrupting_exception(traceback) == expected
     assert get_interrupting_exception(last_line) is None
+
+
+def test_parse_output_handles_large_bursts_in_linear_time():
+    """Plain output arriving together is merged into one message."""
+    lines = [f"plain message number {i}" for i in range(64000)]
+    start = time.perf_counter()
+    messages = parse_output(lines)
+    elapsed = time.perf_counter() - start
+
+    assert len(messages) == 1
+    # Takes a few ms when linear, several seconds when quadratic
+    assert elapsed < 1.0

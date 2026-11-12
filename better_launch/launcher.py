@@ -1710,6 +1710,8 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
             respawn_delay=respawn_delay,
             use_shell=use_shell,
             autostart_process=autostart_process,
+            # Not a ROS2 node, so waiting for it to show up would only waste time
+            ros_waittime=None,
         )
 
     def node(

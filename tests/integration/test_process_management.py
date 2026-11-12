@@ -3,6 +3,7 @@ and never leaves processes behind."""
 
 import time
 import signal
+from pathlib import Path
 
 import pytest
 
@@ -140,6 +141,47 @@ def test_nodes_outlive_the_thread_that_started_them(launch):
     lp.wait()
     assert lp.events(event="stopped", fullname="/late")[0]["signal"] == "SIGINT"
     lp.wait_for_no_processes()
+
+
+def test_processes_do_not_wait_for_ros(launch):
+    """Non-ROS processes are never discovered by ROS, so waiting for them would block."""
+    lp = launch(PYTHON, launchfile("processes.launch.py"))
+    started = lp.wait_for_event(event="started")
+
+    assert started["elapsed"] < 1.0
+    # No interaction with ROS was needed
+    assert started["ros_node_created"] is False
+
+    lp.signal(signal.SIGINT)
+    lp.wait()
+    lp.wait_for_no_processes()
+
+
+def test_idle_processes_cost_no_cpu(launch):
+    """Waiting for output of silent processes must not wake the launcher regularly."""
+
+    def wakeups(pid: int) -> int:
+        total = 0
+        for status in Path(f"/proc/{pid}/task").glob("*/status"):
+            for line in status.read_text().splitlines():
+                if line.startswith("voluntary_ctxt_switches"):
+                    total += int(line.split()[1])
+        return total
+
+    lp = launch(PYTHON, launchfile("processes.launch.py"), "--count", "20")
+    lp.wait_for_event(event="started")
+    time.sleep(1.0)
+
+    before = wakeups(lp.pid)
+    time.sleep(3.0)
+    rate = (wakeups(lp.pid) - before) / 3.0
+
+    lp.signal(signal.SIGINT)
+    lp.wait()
+    lp.wait_for_no_processes()
+
+    # Polling every process' output would cause hundreds of wakeups per second
+    assert rate < 50, rate
 
 
 def test_exception_in_launch_function_stops_started_nodes(launch):

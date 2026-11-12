@@ -325,50 +325,44 @@ class Node(AbstractNode, LiveParamsMixin):
         self,
         process: subprocess.Popen,
     ) -> None:
-        # Non-blocking reads might miss some output, so we use blocking reads in
-        # separate threads instead
-        stdout_queue = queue.Queue()
-        stderr_queue = queue.Queue()
+        # Non-blocking reads might miss some output, so we use blocking reads in separate threads
+        # instead. Both streams feed the same queue, so that we can wait for output without
+        # polling, as polling would make every idle process cost CPU time.
+        lines = queue.Queue()
 
-        def read_stream(stream, q):
+        def read_stream(stream, name: str):
             try:
-                while True:
-                    line = stream.readline()
-                    if not line:  # EOF
-                        break
-                    q.put(line.rstrip("\n\r"))
+                for line in iter(stream.readline, ""):
+                    lines.put((name, line.rstrip("\n\r")))
             except Exception:
                 pass
             finally:
                 # The watcher only finishes once every stream has signalled EOF or an error
-                q.put(None)
+                lines.put((name, None))
 
-        def collect_bundle(q):
+        def collect_bundles() -> dict[str, list[str]]:
             nonlocal active_streams
-            try:
-                line = q.get(timeout=0.1)
+            bundles = {"stdout": [], "stderr": []}
+
+            # Block until there is output, then collect what arrives right after, as it may
+            # belong to the same message. Limit how long we collect so that continuous output
+            # is not delayed indefinitely.
+            name, line = lines.get()
+            deadline = time.monotonic() + 0.1
+            while True:
                 if line is None:
                     active_streams -= 1
-                    return
+                else:
+                    bundles[name].append(line)
 
-                # Collect any additional lines that arrive immediately
-                bundle = [line]
-                while True:
-                    try:
-                        # Very short timeout to check for more lines
-                        next_line = q.get(timeout=0.01)
-                        if next_line is None:  # EOF
-                            active_streams -= 1
-                            break
+                if time.monotonic() > deadline:
+                    break
+                try:
+                    name, line = lines.get(timeout=0.01)
+                except queue.Empty:
+                    break
 
-                        bundle.append(next_line)
-                    except queue.Empty:
-                        # No more lines immediately available
-                        break
-
-                return bundle
-            except queue.Empty:
-                pass
+            return bundles
 
         def log_bundle(bundle: list[str], stream: str):
             # Lines arriving together may belong to one or several log calls, parse_output
@@ -390,33 +384,17 @@ class Node(AbstractNode, LiveParamsMixin):
                 self.logger.handle(record)
 
         # Output collection threads
-        stdout_thread = threading.Thread(
-            target=read_stream,
-            args=(process.stdout, stdout_queue),
-            daemon=True,
-        )
-        stderr_thread = threading.Thread(
-            target=read_stream,
-            args=(process.stderr, stderr_queue),
-            daemon=True,
-        )
-
-        stdout_thread.start()
-        stderr_thread.start()
+        for stream, name in ((process.stdout, "stdout"), (process.stderr, "stderr")):
+            threading.Thread(target=read_stream, args=(stream, name), daemon=True).start()
         active_streams = 2
 
         try:
             # No need to check whether the process is still running, the collection threads
             # will terminate once no more data can be collected and reduce active_streams
             while active_streams > 0:
-                out_bundle = collect_bundle(stdout_queue)
-                if out_bundle:
-                    log_bundle(out_bundle, "stdout")
-
-                err_bundle = collect_bundle(stderr_queue)
-                if err_bundle:
-                    # err_bundle = filter_tracebacks(err_bundle)
-                    log_bundle(err_bundle, "stderr")
+                for name, bundle in collect_bundles().items():
+                    if bundle:
+                        log_bundle(bundle, name)
 
             returncode = process.poll()
 
