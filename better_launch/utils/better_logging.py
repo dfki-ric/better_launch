@@ -101,6 +101,36 @@ def parse_output(lines: Iterable[str]) -> list[tuple[int, float, str]]:
     return [tuple(m) for m in messages]
 
 
+# The last line of tracebacks of nodes that were interrupted by a shutdown request
+_interruptions = re.compile(
+    r"^(?:\S+\.)?(?P<name>KeyboardInterrupt|ExternalShutdownException"
+    r"|RCLError(?=: .*context is not valid))"
+)
+
+
+def get_interrupting_exception(msg: str) -> str:
+    """Check whether a message is the traceback of a python ROS2 node that was interrupted by a
+    shutdown request, as many nodes don't handle these.
+
+    Parameters
+    ----------
+    msg : str
+        The message to check.
+
+    Returns
+    -------
+    str
+        The name of the exception that interrupted the node, or None if the message is not such
+        a traceback.
+    """
+    lines = msg.strip().splitlines()
+    if not lines or not lines[0].startswith("Traceback (most recent call last):"):
+        return None
+
+    match = _interruptions.match(lines[-1])
+    return match["name"] if match else None
+
+
 def make_output_record(
     name: str, level: int, created: float, msg: str, stream: str
 ) -> logging.LogRecord:

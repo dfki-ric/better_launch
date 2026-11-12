@@ -18,10 +18,12 @@ from better_launch.utils.better_logging import (
     LogSink,
     DEFAULT_OUTPUT,
     ROS_LOG_ENV,
+    get_interrupting_exception,
     parse_output,
     make_output_record,
 )
 from better_launch.utils.processes import spawn_node_process, shutdown_process, FORCE_KILL
+from better_launch.utils.settings import get_settings
 from .abstract_node import AbstractNode
 from .live_params_mixin import LiveParamsMixin
 from .lifecycle_manager import LifecycleStage
@@ -368,42 +370,20 @@ class Node(AbstractNode, LiveParamsMixin):
             except queue.Empty:
                 pass
 
-        # TODO could be nice, but suppressing output should be a user choice
-        def filter_tracebacks(bundle: list[str]) -> list[str]:
-            ret = []
-            tb = []
-
-            for s in bundle:
-                if s.startswith("Traceback (most recent call last):"):
-                    if tb:
-                        ret.append("\n".join(tb))
-                        tb.clear()
-
-                    tb.append(s)
-                elif tb:
-                    if not s.startswith(" "):
-                        if "ExternalShutdownException" in s:
-                            tb.clear()
-                            ret.append("Node is shutting down: ExternalShutdownException")
-                        elif "KeyboardInterrupt" in s:
-                            tb.clear()
-                            ret.append("Node is shutting down: KeyboardInterrupt")
-                        else:
-                            tb.append(s)
-                    else:
-                        tb.append(s)
-                else:
-                    ret.append(s)
-
-            if tb:
-                ret.append("\n".join(tb))
-
-            return ret
-
         def log_bundle(bundle: list[str], stream: str):
             # Lines arriving together may belong to one or several log calls, parse_output
             # splits them into separate messages
+            quiet = self._stopping and get_settings().quiet_shutdown
+
             for level, created, msg in parse_output(bundle):
+                if quiet and level is None:
+                    exception = get_interrupting_exception(msg)
+                    if exception:
+                        # Many nodes don't handle being interrupted, which is expected here
+                        self.logger.debug(msg)
+                        self.logger.info(f"Stopped by {exception}")
+                        continue
+
                 record = make_output_record(self.logger.name, level, created, msg, stream)
                 self.logger.handle(record)
 
@@ -440,6 +420,8 @@ class Node(AbstractNode, LiveParamsMixin):
 
             if returncode == 0:
                 self.logger.warning("Process has finished cleanly")
+            elif self._stopping and get_settings().quiet_shutdown:
+                self.logger.info(f"Process was stopped with exit code {returncode}")
             else:
                 self.logger.critical(f"Process has died with exit code {returncode}")
 
@@ -482,7 +464,7 @@ class Node(AbstractNode, LiveParamsMixin):
         self._finished.set()
 
     def shutdown(
-        self, reason: str, timeout: float = 0.0, signum: int = signal.SIGTERM
+        self, reason: str, timeout: float = 0.0, signum: int = signal.SIGINT
     ) -> int:
         signame = signal.Signals(signum).name
         self.logger.warning(f"Shutting down node: {reason} ({signame})")

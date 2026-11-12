@@ -49,6 +49,10 @@ Every option listed here can be set in the launchfile, as an environment variabl
     
     Overrides the format for messages logged to log files, following the same format as the screen log format.
 
+??? example "quiet_shutdown *(bool)*"
+
+    Many ROS2 nodes print a traceback when they are interrupted. When enabled (the default), these tracebacks and the resulting exit codes are condensed to a single line for nodes that are stopped by *better_launch*, e.g. when quitting. The full traceback is still logged at debug level. Nodes that crash on their own are not affected.
+
 ??? example "use_sim_time *(bool)*"
 
     Changes the default `use_sim_time` setting of the root group. All nodes will use this setting unless one of their ancestor groups makes a different override. Note that this parameter does not have the `bl-` prefix on the command line (env is as usual) - it felt more intuitive this way.

@@ -289,7 +289,7 @@ class Ros2LaunchWrapper(AbstractNode):
         self._mproc.close()
 
     def shutdown(
-        self, reason: str, timeout: float = 0.0, signum: int = signal.SIGTERM
+        self, reason: str, timeout: float = 0.0, signum: int = signal.SIGINT
     ) -> int:
         mproc = self._mproc
         if not mproc:

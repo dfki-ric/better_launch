@@ -39,8 +39,34 @@ def test_signals_stop_nodes_in_reverse_order_without_orphans(launch, signum):
 
     stopped = lp.events(event="stopped")
     assert names(stopped) == ["third", "second", "first"]
-    assert {e["signal"] for e in stopped} == {signal.Signals(signum).name}
+    # Like ROS2 launch, nodes are always stopped with SIGINT
+    assert {e["signal"] for e in stopped} == {"SIGINT"}
     lp.wait_for_no_processes()
+
+
+def run_quit(launch, *args):
+    lp = launch(PYTHON, launchfile("quit.launch.py"), *args)
+    lp.wait_for_event(event="quitting")
+    assert lp.wait() == 0
+    lp.wait_for_no_processes()
+    return lp
+
+
+def test_shutdown_stops_nodes_with_sigint_and_quietly(launch):
+    """This is how the TUI quits."""
+    lp = run_quit(launch)
+
+    assert lp.events(event="stopped", fullname="/probe")[0]["signal"] == "SIGINT"
+    # The talker's traceback is condensed
+    assert "Stopped by KeyboardInterrupt" in lp.output
+    assert "Traceback" not in lp.output
+    assert "has died" not in lp.output
+
+
+def test_quiet_shutdown_can_be_disabled(launch):
+    lp = run_quit(launch, "--bl-quiet-shutdown", "false")
+    assert "Traceback" in lp.output
+    assert "has died" in lp.output
 
 
 @pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
@@ -169,7 +195,7 @@ def test_deliberately_stopped_node_is_not_respawned(launch):
     )
     stopped = lp.wait_for_event(event="stopped", fullname="/phoenix")
     # Node.shutdown() lets the node stop gracefully by default
-    assert stopped["signal"] == "SIGTERM"
+    assert stopped["signal"] == "SIGINT"
 
     time.sleep(1.5)
     assert len(lp.events(event="up", fullname="/phoenix")) == 1

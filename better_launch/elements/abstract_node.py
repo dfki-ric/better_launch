@@ -245,7 +245,7 @@ class AbstractNode:
         raise NotImplementedError()
 
     def shutdown(
-        self, reason: str, timeout: float = 0.0, signum: int = signal.SIGTERM
+        self, reason: str, timeout: float = 0.0, signum: int = signal.SIGINT
     ) -> None:
         """Shutdown this node. Once this succeeds, [is_running][] will return False.
 

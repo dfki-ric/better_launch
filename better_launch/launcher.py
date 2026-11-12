@@ -612,9 +612,10 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
                 os._exit(-1)
 
         self._sigterm_received = True
-        self.logger.warning("Received (SIGTERM), forwarding to child processes...")
+        self.logger.warning("Received (SIGTERM), shutting down child processes...")
+        # Like ROS2 launch we stop nodes with SIGINT, as rclpy nodes may crash on SIGTERM
         self.shutdown(
-            "received (SIGTERM)", get_settings().force_kill_delay, signal.SIGTERM
+            "received (SIGTERM)", get_settings().force_kill_delay, signal.SIGINT
         )
 
         if not self.is_shutdown:
@@ -636,7 +637,7 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
         self._shutdown_callbacks.append(callback)
 
     def shutdown(
-        self, reason: str = None, timeout: float = 3.0, signum: int = signal.SIGTERM
+        self, reason: str = None, timeout: float = 3.0, signum: int = signal.SIGINT
     ) -> None:
         """Ask all nodes to shutdown and terminate the internal ROS2 thread. Any subsequent calls to BetterLaunch member functions, including this one, may fail. This will typically be called when you want to terminate your launch file.
 

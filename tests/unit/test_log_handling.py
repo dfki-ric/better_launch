@@ -10,6 +10,7 @@ from better_launch.utils.better_logging import (
     LogSink,
     SeverityFilter,
     configure_logger,
+    get_interrupting_exception,
     get_log_file_handler,
     get_screen_handler,
     make_output_record,
@@ -86,3 +87,31 @@ def test_screen_handler_follows_stdout_replacements(monkeypatch):
     handler.emit(make_output_record("node", None, None, "to the new stdout", "stdout"))
 
     assert "to the new stdout" in replacement.getvalue()
+
+
+@pytest.mark.parametrize(
+    "last_line, expected",
+    [
+        ("KeyboardInterrupt", "KeyboardInterrupt"),
+        ("rclpy.executors.ExternalShutdownException", "ExternalShutdownException"),
+        (
+            "rclpy._rclpy_pybind11.RCLError: failed to initialize wait set: the given "
+            "context is not valid, either rcl_init() was not called or rcl_shutdown() was "
+            "called., at ./src/rcl/wait.c:130",
+            "RCLError",
+        ),
+        ("rclpy._rclpy_pybind11.RCLError: something else went wrong", None),
+        ("ValueError: a real error", None),
+    ],
+)
+def test_interruption_tracebacks_are_recognized(last_line, expected):
+    traceback = "\n".join(
+        [
+            "Traceback (most recent call last):",
+            '  File "node.py", line 1, in <module>',
+            "    rclpy.spin(node)",
+            last_line,
+        ]
+    )
+    assert get_interrupting_exception(traceback) == expected
+    assert get_interrupting_exception(last_line) is None

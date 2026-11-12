@@ -4,7 +4,7 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`.
 
 ## What the suite proves
 - Nodes are running and discoverable when `node()` returns, and are started in order.
-- SIGINT and SIGTERM stop nodes gracefully in reverse order, also when they are spread across groups. Neither they, a SIGKILL of the launcher, nor exceptions in the launch function leave processes behind.
+- SIGINT and SIGTERM stop nodes gracefully in reverse order, also when they are spread across groups. Like ROS2 launch, nodes are always stopped with SIGINT, also by `shutdown()` (e.g. when quitting the TUI). Tracebacks of nodes interrupted by a shutdown are condensed unless `quiet_shutdown` is disabled. Neither they, a SIGKILL of the launcher, nor exceptions in the launch function leave processes behind.
 - Unresponsive nodes are force killed after `--bl-force-kill-delay`. `Node.shutdown()` with its default timeout of 0 lets the node stop gracefully.
 - The launcher exits with its last node, or stays up with `keep_alive`. Node exits are logged, nodes are respawned (also when they are the last node), and `on_exit` is called once all respawns are used up. Deliberately stopped nodes and nodes stopped during shutdown are not respawned.
 - Nodes outlive the thread that started them (e.g. `run_later` callbacks).

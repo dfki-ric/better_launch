@@ -123,7 +123,7 @@ class Component(AbstractNode, LiveParamsMixin):
         )
         self._terminated_event.clear()
 
-    def shutdown(self, reason: str, timeout: float = 0.0, signum: int = signal.SIGTERM) -> None:
+    def shutdown(self, reason: str, timeout: float = 0.0, signum: int = signal.SIGINT) -> None:
         """Unload this component if it was loaded.
 
         Parameters
@@ -320,7 +320,7 @@ class Composer(AbstractNode):
                 srv = bl.service_client(topic, srv_type, timeout=service_timeout)
                 srv.destroy()
 
-    def shutdown(self, reason: str, timeout: float = None, signum: int = signal.SIGTERM) -> None:
+    def shutdown(self, reason: str, timeout: float = None, signum: int = signal.SIGINT) -> None:
         """This will shutdown the composer node. Unloading any loaded components is left to the actual composer implementation.
 
         Parameters

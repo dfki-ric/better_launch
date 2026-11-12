@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from harness import PYTHON, Launch, launchfile
+from harness import PYTHON, Launch, launchfile, wait_until
 
 
 ANSI = "\x1b["
@@ -157,6 +157,12 @@ def ros2_include_run(tmp_path_factory) -> LogRun:
     )
     try:
         lp.wait_for_event(timeout=30, event="up")
+        # Output that ROS2 launch has not forwarded yet is lost on shutdown
+        wait_until(
+            lambda: "probe logs TOKEN_ROS2_LOG warn" in lp.output,
+            15,
+            lambda: lp.describe(),
+        )
         lp.signal(signal.SIGINT)
         lp.wait()
         lp.wait_for_no_processes()

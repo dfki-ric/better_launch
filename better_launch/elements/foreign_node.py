@@ -431,7 +431,7 @@ class ForeignNode(AbstractNode, LiveParamsMixin):
         threading.Thread(target=wait, daemon=True).start()
 
     def shutdown(
-        self, reason: str, timeout: float = 0.0, signum: int = signal.SIGTERM
+        self, reason: str, timeout: float = 0.0, signum: int = signal.SIGINT
     ) -> int:
         if not self._process:
             return 0
