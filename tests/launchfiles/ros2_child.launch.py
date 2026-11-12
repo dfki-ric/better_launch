@@ -19,6 +19,10 @@ def generate_launch_description():
                 name="ros2_probe",
                 namespace="ros2ns",
                 parameters=[{"greeting": LaunchConfiguration("greeting")}],
+                additional_env={
+                    "PROBE_PRINT": "TOKEN_ROS2_PRINT",
+                    "PROBE_LOG": "TOKEN_ROS2_LOG",
+                },
             ),
         ]
     )

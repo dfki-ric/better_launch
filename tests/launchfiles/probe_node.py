@@ -7,6 +7,7 @@ through env vars so that the launcher's env handling is exercised as well:
 - PROBE_EXIT_AFTER: exit by itself after this many seconds
 - PROBE_IGNORE_SIGNALS: if set, ignore SIGINT and SIGTERM (requires a force kill)
 - PROBE_PRINT: print "probe says <value>" to stdout once up
+- PROBE_LOG: log "probe logs <value> info" and "... warn" through the ROS2 logger once up
 """
 
 import os
@@ -66,6 +67,10 @@ def main() -> None:
 
     if os.environ.get("PROBE_PRINT"):
         print(f"probe says {os.environ['PROBE_PRINT']}", flush=True)
+
+    if os.environ.get("PROBE_LOG"):
+        node.get_logger().info(f"probe logs {os.environ['PROBE_LOG']} info")
+        node.get_logger().warning(f"probe logs {os.environ['PROBE_LOG']} warn")
 
     exit_after = float(os.environ.get("PROBE_EXIT_AFTER", "inf"))
     start = time.monotonic()
