@@ -1798,9 +1798,9 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
         raw : bool, optional
             If True, don't treat the executable as a ROS2 node and avoid passing it any command line arguments except those specified.
         remap_qualifier : str, optional
-            Additional qualifier that will precede the node's `__ns` and `__name` remap rules. Should be the original name of the node (i.e. whatever its default name is) and can be qualified with a namespace. Useful to prevent multiple nodes with the same name when a process can have more than one node (e.g. `controller_manager`). See [this ROS2 design doc](https://design.ros2.org/articles/static_remapping.html#how-the-syntax-works) for more information.
+            Makes the node's name remap rule only apply to the node with this name. Should be the original name of the node (i.e. whatever its default name is). The `__ns` rule is qualified with the node's new name instead, as ROS2 matches all other remaps against the already remapped name. Useful to prevent multiple nodes with the same name when a process can have more than one node (e.g. `controller_manager`). See [this ROS2 design doc](https://design.ros2.org/articles/static_remapping.html#how-the-syntax-works) for more information.
         qualify_all_remaps : bool, optional
-            If True, apply the `remap_qualifier` to all remaps that are not already qualified.
+            If True and a `remap_qualifier` is given, all remaps that are not already qualified will only apply to this node.
 
         Returns
         -------

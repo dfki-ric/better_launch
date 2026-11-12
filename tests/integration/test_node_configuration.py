@@ -168,11 +168,6 @@ def test_isolated_env(options):
     assert options["isolated"]["env"]["PROBE_ID"] == "isolated"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rcl matches qualified remaps against the node's remapped name, so qualifying __ns "
-    "and other remaps with the original name has no effect once __node is remapped",
-)
 def test_remap_qualifiers(options):
     qualified = options["qualified"]
     assert qualified["fullname"] == "/q/qualified"
