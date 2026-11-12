@@ -1,21 +1,121 @@
 from typing import Any, Callable, Iterable
 import os
 import re
+import copy
 import logging
 from datetime import datetime
 import enum
 
 import better_launch.ros.logging as roslog
 from .colors import get_contrast_color
-from .settings import Colormode, get_settings
+from .settings import Colormode, get_settings, severity_to_loglevel
 
 
 # Log format string for ROS so that we can identify and reformat its log messages.
 ROSLOG_PATTERN_ROS = "%%{severity}%%{time}%%{message}"
 
-# Regular expression matching ROSLOG_PATTERN_ROS. The named groups will be matched to 
-# logging.LogRecord attributes via their group names.
+# Regular expression matching ROSLOG_PATTERN_ROS
 ROSLOG_PATTERN_BL = r"%%(?P<levelname>\w+)%%(?P<created>[\d.]+)%%(?P<msg>[\s\S]*)"
+
+# Regular expression matching rcutils' default output format, used by nodes that changed theirs
+ROSLOG_PATTERN_DEFAULT = (
+    r"\[(?P<levelname>[A-Z]+)\] \[(?P<created>[\d.]+)\] \[[^\]]*\]: (?P<msg>[\s\S]*)"
+)
+
+_known_formats = [re.compile(ROSLOG_PATTERN_BL), re.compile(ROSLOG_PATTERN_DEFAULT)]
+_ansi_codes = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def strip_ansi(text: str) -> str:
+    """Remove ANSI escape sequences like color codes from a string.
+
+    Parameters
+    ----------
+    text : str
+        The text to clean up.
+
+    Returns
+    -------
+    str
+        The text without any ANSI escape sequences.
+    """
+    return _ansi_codes.sub("", text)
+
+
+def parse_output(lines: Iterable[str]) -> list[tuple[int, float, str]]:
+    """Split the output lines of a process into log messages.
+
+    Lines in a known ROS2 log format start a new message with its severity and time. Any other
+    line continues the previous message, or starts a message of unknown severity (None) if there
+    is none.
+
+    Parameters
+    ----------
+    lines : Iterable[str]
+        Lines of output that arrived together.
+
+    Returns
+    -------
+    list[tuple[int, float, str]]
+        The log level, timestamp and text of each message. Level and timestamp are None if
+        unknown.
+    """
+    messages = []
+    for line in lines:
+        plain = strip_ansi(line)
+        match = next((m for fmt in _known_formats if (m := fmt.match(plain))), None)
+        if match:
+            level = severity_to_loglevel(match["levelname"])
+            messages.append([level, float(match["created"]), match["msg"]])
+        elif messages:
+            messages[-1][2] += "\n" + line
+        else:
+            messages.append([None, None, line])
+
+    return [tuple(m) for m in messages]
+
+
+def make_output_record(
+    name: str, level: int, created: float, msg: str, stream: str
+) -> logging.LogRecord:
+    """Create a log record for a message parsed from process output (see [parse_output][]).
+
+    Messages of unknown severity are named after their stream (e.g. STDOUT) and will never be
+    filtered by log level (see [SeverityFilter][]).
+
+    Parameters
+    ----------
+    name : str
+        The name of the record's source, typically the name of the logger handling it.
+    level : int
+        The message's log level, or None if its severity is unknown.
+    created : float
+        The time the message was created in seconds since the epoch. If None, the current time
+        is used.
+    msg : str
+        The message text.
+    stream : str
+        The stream the message was read from, e.g. "stdout" or "stderr".
+
+    Returns
+    -------
+    logging.LogRecord
+        A record that can be passed to `logging.Logger.handle`.
+    """
+    record = logging.makeLogRecord(
+        {"name": name, "msg": msg, "levelno": level or logging.INFO}
+    )
+    record.levelname = logging.getLevelName(record.levelno)
+
+    if created is not None:
+        record.created = created
+        record.msecs = (created - int(created)) * 1000
+
+    if level is None:
+        record.levelname = stream.upper()
+        record.known_severity = False
+
+    return record
 
 
 class LogSink(enum.IntEnum):
@@ -89,13 +189,13 @@ class PrettyLogFormatter(logging.Formatter):
         timestamp_format: str = "%Y-%m-%d %H:%M:%S.%f",
         *,
         defaults: dict[str, Any] = None,
-        roslog_pattern: str = None,
         source_colors: (
             str | int | Iterable[int] | dict[str, Any]
         ) = default_source_color,
         log_colors: str | int | Iterable[int] | dict[str, Any] = None,
         no_colors: bool = False,
         max_message_length: int = 0,
+        strip_message_colors: bool = False,
     ):
         """A specialized formatter that will try to extract various details from messages logged by ROS2 nodes and reformat them.
 
@@ -116,8 +216,6 @@ class PrettyLogFormatter(logging.Formatter):
             The format to use for timestamps (we like human readable here).
         defaults : dict[str, Any], optional
             Defaults the formatter may use when formatting strings.
-        roslog_pattern : str, optional
-            The pattern used for matching incoming log messages. The pattern should define named groups that will be matched to logging.Record attributes via their names.
         source_colors : str | int | Iterable[int] | dict[str, Any], optional
             Colors to use when formatting `sourcecolor_start` tags based on the source of the log report. If a string, integer or iterable, use this as the color for all sources. If None, use a different color for every source. Pass a dict to specify custom colors for a set of sources.
         log_colors : str | int | Iterable[int] | dict[str, Any], optional
@@ -126,14 +224,12 @@ class PrettyLogFormatter(logging.Formatter):
             If True, all colors will be disabled.
         max_message_length : int, optional
             Limit the length of the message content formatted by this logger. No limits are imposed if <= 0.
+        strip_message_colors : bool, optional
+            If True, remove color codes contained in messages, e.g. from colorized node output.
         """
         super().__init__(format, timestamp_format, "{", True, defaults=defaults)
 
         self.converter = datetime.fromtimestamp
-
-        if not roslog_pattern:
-            roslog_pattern = ROSLOG_PATTERN_BL
-        self.roslog_pattern = re.compile(roslog_pattern)
 
         self.source_colors = {}
         if isinstance(source_colors, dict):
@@ -152,6 +248,7 @@ class PrettyLogFormatter(logging.Formatter):
             self.log_colors["*"] = ""
 
         self.max_message_length = max_message_length
+        self.strip_message_colors = strip_message_colors
 
     def get_source_color(self, source: str) -> str:
         """Return the color associated with the provided source."""
@@ -200,46 +297,33 @@ class PrettyLogFormatter(logging.Formatter):
             return record.created
 
     def format(self, record: logging.LogRecord) -> str:
-        match = self.roslog_pattern.match(record.msg)
-
-        if match:
-            for key, val in match.groupdict().items():
-                # If we replace an existing key, make sure the value type matches the original,
-                # otherwise we will get some problems with formatting down the line
-                key_type = type(getattr(record, key, ""))
-                val = key_type(match.group(key))
-                setattr(record, key, val)
-
-            if "levelname" in match.groupdict() and "levelno" not in match.groupdict():
-                record.levelno = logging.getLevelName(record.levelname)
-
-            elif (
-                "levelno" in match.groupdict() and "levelname" not in match.groupdict()
-            ):
-                record.levelname = logging.getLevelName(record.levelno)
+        # Records are shared between handlers, so changes must not leak into other formatters
+        record = copy.copy(record)
 
         record.sourcecolor_start, record.sourcecolor_end = self.get_source_color(
             record.name
         )
         record.levelcolor_start, record.levelcolor_end = self.get_loglevel_color(
-            record.levelno
+            record.levelname
         )
 
         msg = record.getMessage()
+        if self.strip_message_colors:
+            msg = strip_ansi(msg)
         if self.max_message_length > 0 and len(msg) > self.max_message_length:
             msg = msg[: self.max_message_length] + "..."
         record.msg = msg
         # The message has already been formatted with its arguments above.
-        # Clearing record.args prevents the next formatter from attempting
-        # a second '%' substitution on the truncated text, which could crash
-        # if any format placeholders were removed during truncation.
+        # Clearing record.args prevents a second '%' substitution on the truncated text,
+        # which could crash if any format placeholders were removed during truncation.
         record.args = None
         return super().format(record)
 
 
 class RecordForwarder(logging.Handler):
-    def __init__(self, formatter, level: int = logging.INFO):
-        """A log handler that forwards any records it receives to callbacks.
+    def __init__(self, level: int = logging.NOTSET):
+        """A log handler that forwards any records it receives to callbacks. Records of process
+        output from ROS2 launch are parsed like the output of our own nodes first.
 
         Parameters
         ----------
@@ -247,15 +331,20 @@ class RecordForwarder(logging.Handler):
             The minimum logging level this handler accepts.
         """
         super().__init__(level)
-        self.formatter = formatter
         self.listeners = []
 
     def add_listener(self, callback: Callable[[logging.LogRecord], None]):
         self.listeners.append(callback)
 
     def emit(self, record):
-        # The formatter will extract information like levelname and set it on the record
-        self.format(record)
+        # ROS2 launch logs each line of process output to "<process>-stdout" or "-stderr"
+        # loggers, formatted as "[<process>] <line>"
+        stream = record.name.rsplit("-", 1)[-1]
+        if stream in ("stdout", "stderr"):
+            name, _, line = record.getMessage().partition("] ")
+            level, created, msg = parse_output([line])[0]
+            record = make_output_record(name.lstrip("["), level, created, msg, stream)
+
         for cb in self.listeners:
             cb(record)
 
@@ -291,13 +380,37 @@ class StubbornHandler(logging.Handler):
         return self.actual_handler.format(record)
 
 
-class LevelFilter(logging.Filter):
+class SeverityFilter(logging.Filter):
     def __init__(self, level: int):
+        """A filter that lets records pass that have at least the given level, or whose severity
+        is unknown (see [make_output_record][]).
+
+        Parameters
+        ----------
+        level : int
+            The minimum log level of records with a known severity.
+        """
         super().__init__()
         self.level = level
 
     def filter(self, record: logging.LogRecord) -> bool:
-        return record.levelno >= self.level
+        return not getattr(record, "known_severity", True) or record.levelno >= self.level
+
+
+def set_level(handler: logging.Handler, level: int) -> None:
+    """Set the minimum level of records a handler accepts. Records of unknown severity are
+    always accepted (see [SeverityFilter][]).
+
+    Parameters
+    ----------
+    handler : logging.Handler
+        The handler to configure. Any previously set level is replaced.
+    level : int
+        The minimum log level, e.g. `logging.WARNING`.
+    """
+    for f in [f for f in handler.filters if isinstance(f, SeverityFilter)]:
+        handler.removeFilter(f)
+    handler.addFilter(SeverityFilter(level))
 
 
 def configure_logger(
@@ -316,10 +429,6 @@ def configure_logger(
 
     output = {LogSink[s.upper()] if isinstance(s, str) else s for s in output}
 
-    config = get_settings()
-    screen_filter = LevelFilter(config.screen_log_level)
-    file_filter = LevelFilter(config.file_log_level)
-
     for sink in output:
         if sink == LogSink.SCREEN:
             screen_handler = roslog.launch_config.get_screen_handler()
@@ -328,7 +437,6 @@ def configure_logger(
                     screen_formatter = roslog.launch_config.screen_formatter
 
                 screen_handler.setFormatterFor(logger, screen_formatter)
-                screen_handler.addFilter(screen_filter)
                 logger.addHandler(screen_handler)
 
         elif sink == LogSink.LOG:
@@ -338,7 +446,6 @@ def configure_logger(
                     file_formatter = roslog.launch_config.file_formatter
 
                 common_log_handler.setFormatterFor(logger, file_formatter)
-                common_log_handler.addFilter(file_filter)
                 logger.addHandler(common_log_handler)
 
         elif sink == LogSink.OWN_LOG:
@@ -352,7 +459,7 @@ def configure_logger(
             )
 
             own_log_handler = roslog.launch_config.get_log_file_handler(logfile)
-            own_log_handler.addFilter(file_filter)
+            set_level(own_log_handler, get_settings().file_log_level)
             if own_log_handler not in logger.handlers:
                 if not file_formatter:
                     file_formatter = roslog.launch_config.file_formatter
@@ -402,4 +509,10 @@ def init_logging(
         log_colors=log_color,
         max_message_length=config.print_limit,
     )
-    log_config.file_formatter = PrettyLogFormatter(format=config.file_log_format)
+    log_config.file_formatter = PrettyLogFormatter(
+        format=config.file_log_format, strip_message_colors=True
+    )
+
+    # Applies to all loggers using these handlers
+    set_level(log_config.get_screen_handler(), config.screen_log_level)
+    set_level(log_config.get_log_file_handler(), config.file_log_level)

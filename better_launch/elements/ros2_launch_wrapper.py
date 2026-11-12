@@ -14,15 +14,12 @@ from setproctitle import setproctitle, getproctitle
 from better_launch.utils.better_logging import (
     LogSink,
     DEFAULT_OUTPUT,
-    ROSLOG_PATTERN_BL,
     ROSLOG_PATTERN_ROS,
-    PrettyLogFormatter,
     RecordForwarder,
     StubbornHandler,
 )
 from better_launch.utils import settings
 from better_launch.utils.processes import send_signal_to_ptree, FORCE_KILL
-from better_launch.utils.colors import get_contrast_color
 from .abstract_node import AbstractNode
 
 
@@ -75,9 +72,6 @@ def _launchservice_worker(
     os.environ["RCUTILS_CONSOLE_OUTPUT_FORMAT"] = ROSLOG_PATTERN_ROS
     os.environ["RCUTILS_COLORIZED_OUTPUT"] = "0"
 
-    # Create an offset to avoid going through the same sequence of colors as the host process
-    get_contrast_color.hue = 0.3
-
     def handle_record(record: logging.LogRecord) -> None:
         try:
             log_queue.put_nowait(record)
@@ -85,13 +79,7 @@ def _launchservice_worker(
             # drop if parent not listening; prevents child spin
             pass
 
-    std_handler = RecordForwarder(
-        # TODO should always mimic the main process formatter configuration regarding colors etc.
-        PrettyLogFormatter(
-            config.screen_log_format,
-            roslog_pattern=r"\[(?P<name>.+)] *" + ROSLOG_PATTERN_BL,
-        )
-    )
+    std_handler = RecordForwarder()
     std_handler.add_listener(handle_record)
 
     # The ROS2 launch system will set new formatters for each node and source, so our formatter

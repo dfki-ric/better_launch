@@ -89,10 +89,6 @@ def test_nodes_with_their_own_log_format(default_run, token):
         assert message in default_run.common_log
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="color codes in node output are written to log files unchanged",
-)
 def test_log_files_contain_no_color_codes(default_run):
     lines = [
         line for line in default_run.common_log.splitlines() if "TOKEN_COLOR" in line
@@ -127,10 +123,6 @@ def test_python_logging_reaches_screen_and_log(default_run):
     assert "python logs TOKEN_PYLOG" in default_run.common_log
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="level filters are never attached to node loggers, and would see the output stream's level instead of the ROS severity",
-)
 def test_screen_log_level(tmp_path):
     run = run_logging(tmp_path, "--bl-screen-log-level", "warning")
     assert "probe logs TOKEN_ROSLOG warn" in run.screen
@@ -138,10 +130,6 @@ def test_screen_log_level(tmp_path):
     assert "probe logs TOKEN_ROSLOG info" in run.common_log
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="level filters are never attached to node loggers, and would see the output stream's level instead of the ROS severity",
-)
 def test_file_log_level(tmp_path):
     run = run_logging(tmp_path, "--bl-file-log-level", "warning")
     assert "probe logs TOKEN_ROSLOG warn" in run.common_log
@@ -155,10 +143,6 @@ def test_output_of_unknown_severity_is_never_filtered(tmp_path):
     assert "plain process prints TOKEN_PLAIN" in run.screen
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="PrettyLogFormatter truncates the shared LogRecord, which is then also written to the log files",
-)
 def test_print_limit_only_affects_the_screen(tmp_path):
     run = run_logging(tmp_path, "--bl-print-limit", "15")
     assert "probe says TOKEN_SCREEN" not in run.screen
