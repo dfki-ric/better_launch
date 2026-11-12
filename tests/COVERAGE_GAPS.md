@@ -21,7 +21,6 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`. Known defects are pin
 
 | Area | Defect | Tests |
 |---|---|---|
-| TOML | Any `}` in a call table string raises, even without `${` (JSON, format strings) | `unit/test_substitutions.py::test_braces_without_substitutions_are_unchanged` |
 | Params | With dropped qualifiers (always the case for namespaced nodes) the node name part is not matched, so params meant for other nodes leak in | `unit/test_params.py::test_dropped_qualifiers_still_match_node_names` |
 | Params | A leading `**` in a `load_params` qualifier does not match | `::test_load_params_double_star_matches_any_prefix` |
 | Params | Stripping a qualifier from plain (non-`ros__parameters`) params leaves an empty key | `::test_load_params_strips_qualifier_from_plain_params` |

@@ -92,18 +92,16 @@ def _parse_substitutions(s: str) -> list[list | str]:
                 i += 2
                 at_arg_start = False  # key comes first, not an arg
 
-            elif c == "}":
-                if in_sub_top():
-                    ctx.pop()
-                    yield SUB_CLOSE
-                    i += 1
-                    # SUB_CLOSE does NOT reset at_arg_start: a quote right after
-                    # }' continues the surrounding text token (e.g. ['${sub}']
-                    # — the trailing ' closes the Python literal, doesn't open
-                    # a new quoted region).
-                    at_arg_start = False
-                else:
-                    raise ValueError(f"Unexpected '}}' at position {i}")
+            elif c == "}" and in_sub_top():
+                # Any other '}' is regular text, e.g. in format strings or json
+                ctx.pop()
+                yield SUB_CLOSE
+                i += 1
+                # SUB_CLOSE does NOT reset at_arg_start: a quote right after
+                # }' continues the surrounding text token (e.g. ['${sub}']
+                # - the trailing ' closes the Python literal, doesn't open
+                # a new quoted region).
+                at_arg_start = False
 
             elif c in "\"'" and in_quotes and ctx[-1][1] == c:
                 # closing the matching quote
@@ -112,8 +110,9 @@ def _parse_substitutions(s: str) -> list[list | str]:
                 i += 1
                 at_arg_start = False
 
-            elif c in "\"'" and not in_quotes and at_arg_start:
-                # opening a quote at a token boundary (top level or inside a sub)
+            elif c in "\"'" and in_sub_top() and at_arg_start:
+                # opening a quote at a token boundary inside a sub. Quotes only group
+                # substitution args, outside of substitutions they are regular text
                 ctx.append(("quote", c))
                 yield QUOTE_OPEN
                 i += 1
@@ -163,9 +162,9 @@ def _parse_substitutions(s: str) -> list[list | str]:
                         i += 1
                     yield "".join(buf)
                 else:
-                    # true top-level text: original behavior, no escape processing,
-                    # and quotes terminate the run only to keep their old semantics
-                    while i < n and not s[i].isspace() and s[i] not in "${}\"'":
+                    # true top-level text: no escape processing, quotes and braces are
+                    # regular characters
+                    while i < n and not s[i].isspace() and s[i] != "$":
                         i += 1
                     if i == start:
                         i += 1

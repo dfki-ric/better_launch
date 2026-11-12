@@ -19,13 +19,20 @@ def test_plain_strings_are_unchanged(value):
     assert sub(value) == value
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="any '}' raises a syntax error, even without a '${' in the string",
+@pytest.mark.parametrize(
+    "value",
+    [
+        "[{levelname}] {message}",
+        '{"json": 1}',
+        "a } b",
+        'He said "hi"',
+        "'quoted'",
+        'a "b c" d',
+    ],
 )
-@pytest.mark.parametrize("value", ["[{levelname}] {message}", '{"json": 1}', "a } b"])
-def test_braces_without_substitutions_are_unchanged(value):
+def test_braces_and_quotes_outside_substitutions_are_text(value):
     assert sub(value) == value
+    assert sub(f"${{x}} {value}", {"x": 1}) == f"1 {value}"
 
 
 @pytest.mark.parametrize("value", [5, 2.5, True, [1, 2], {"a": 1}])
@@ -78,7 +85,7 @@ def test_unknown_keys_are_rejected():
         sub("${}")
 
 
-@pytest.mark.parametrize("value", ["${x", "${x}}", '${env: "unclosed}'])
+@pytest.mark.parametrize("value", ["${x", '${env: "unclosed}'])
 def test_malformed_substitutions_are_rejected(value):
     with pytest.raises(ValueError):
         sub(value, {"x": 1})
