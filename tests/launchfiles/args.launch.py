@@ -1,3 +1,6 @@
+# Annotations must still be resolved to types
+from __future__ import annotations
+
 import os
 import sys
 from typing import Literal

@@ -94,9 +94,14 @@ def launch_this(
     }
 
     def decoration_helper(func):
-        sig = inspect.signature(func)
-        declared_args = _get_declared_args(sig, func.__doc__)
+        try:
+            # Resolves string annotations, e.g. from `from __future__ import annotations`
+            sig = inspect.signature(func, eval_str=True)
+        except Exception:
+            # Annotations may name things that only exist for type checkers
+            sig = inspect.signature(func)
 
+        declared_args = _get_declared_args(sig, func.__doc__)
         argspec = inspect.getfullargspec(func)
         allow_kwargs = argspec[2] is not None
 
@@ -171,6 +176,10 @@ def _get_declared_args(
 
     # Create CLI options for click
     for param in signature.parameters.values():
+        # *args and **kwargs are not launch args
+        if param.kind in (param.VAR_POSITIONAL, param.VAR_KEYWORD):
+            continue
+
         ptype = None
         default = DeclaredArg._undefined
 

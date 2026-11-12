@@ -99,10 +99,6 @@ def test_help_is_generated_from_signature_and_docstring(launch):
     assert "----------" not in lp.output
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="**kwargs is declared as a required '--kwargs' option",
-)
 def test_extra_kwargs_are_passed_through(launch):
     lp = launch(
         PYTHON,

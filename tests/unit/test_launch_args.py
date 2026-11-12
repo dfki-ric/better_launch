@@ -59,6 +59,13 @@ def test_types_and_defaults_are_taken_from_the_signature():
     assert args["nothing"].default is None
 
 
+def test_var_args_are_not_launch_args():
+    def func(a: int = 1, *args, **kwargs):
+        pass
+
+    assert list(declared(func)) == ["a"]
+
+
 def test_descriptions_are_taken_from_the_docstring():
     args = declared(launch_func)
     assert args["required"].description == "A required argument."
