@@ -21,7 +21,6 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`. Known defects are pin
 
 | Area | Defect | Tests |
 |---|---|---|
-| TOML | `sanitize` iterates the root table instead of the child, so comments in child tables become function arguments | `test_toml_launch.py::test_comments_in_child_tables_are_ignored` |
 | TOML | Arrays of tables (`[[x.children]]`) are documented but rejected by the parser | `unit/test_toml_parser.py::test_arrays_of_tables` |
 | TOML | A comment inside a multiline array turns the value into a garbage string | `::test_comments_inside_multiline_arrays` |
 | TOML | Quoted keys containing dots are split like dotted keys | `::test_quoted_keys_containing_dots` |

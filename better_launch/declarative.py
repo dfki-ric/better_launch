@@ -59,14 +59,19 @@ def _execute_toml(
     # Only the passed args, an includer's launch args must not leak into our context
     results = dict(kwargs)
 
-    def sanitize(data: dict) -> None:
-        # Remove the comment keys that we kept in order to create help texts and such
-        data.pop("__comment__", None)
-        for key, val in toml.items():
-            if isinstance(val, dict):
-                for key in list(val.keys()):
-                    if key.startswith("__comment_"):
-                        del val[key]
+    def sanitize(data: dict | list) -> None:
+        # Remove the comment keys that we kept in order to create help texts and such,
+        # including those of nested tables like children
+        items = data.values() if isinstance(data, dict) else data
+        for item in items:
+            if isinstance(item, (dict, list)):
+                sanitize(item)
+
+        if isinstance(data, dict):
+            for key in [
+                k for k in data if k.startswith("__comment") and k.endswith("__")
+            ]:
+                del data[key]
 
     def substitute_all(value: Any):
         if isinstance(value, dict):
@@ -146,7 +151,6 @@ def _execute_toml(
                     )
 
                 for subkey, child in children.items():
-                    sanitize(child)
                     exec_request(subkey, child)
 
     # Execute the call tables

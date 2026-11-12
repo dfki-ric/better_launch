@@ -54,11 +54,6 @@ def test_required_toml_args_are_enforced(launch):
     assert not lp.events(event="up")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="_execute_toml.sanitize iterates the root table instead of the child, so comment "
-    "keys in child tables are passed on as function arguments",
-)
 def test_comments_in_child_tables_are_ignored(launch):
     nodes = run_toml(launch, "child_comment.launch.toml", expected=1)
     assert set(nodes) == {"/commented/grouped"}
