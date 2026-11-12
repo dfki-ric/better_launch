@@ -2,6 +2,7 @@
 types surviving the trip through the command line."""
 
 import signal
+import logging
 
 import pytest
 
@@ -102,3 +103,82 @@ def test_hidden_and_anonymous_names(nodes):
     assert "/_hidden" in nodes
     anon = [n for n in nodes if n.startswith("/anon_")]
     assert len(anon) == 1, sorted(nodes)
+
+
+@pytest.fixture(scope="module")
+def options(tmp_path_factory) -> dict[str, dict]:
+    """Run the node_options launchfile once and return the probes' "up" reports by PROBE_ID."""
+    lp = Launch(
+        [PYTHON, launchfile("node_options.launch.py")],
+        tmp_path_factory.mktemp("options"),
+        # Must not reach the probe started with isolate_env
+        env={"PROBE_HOST_ONLY": "1"},
+    )
+    try:
+        done = lp.wait_for_event(event="done")
+        wait_until(
+            lambda: len(lp.events(event="up")) == done["count"],
+            30,
+            lambda: f"all probes to come up\n{lp.describe()}",
+        )
+        lp.signal(signal.SIGINT)
+        lp.wait()
+        lp.wait_for_no_processes()
+        return {e["env"]["PROBE_ID"]: e for e in lp.events(event="up")}
+    finally:
+        lp.kill_all()
+
+
+def test_string_params_are_loaded_for_the_node(options):
+    params = options["str_params"]["params"]
+    assert params["loaded_param"] == "yes"
+    assert params["nested.deeper"] is True
+    assert "not_mine" not in params
+
+
+def test_later_param_files_override_earlier_ones(options):
+    params = options["files"]["params"]
+    assert params["file_param"] == 43
+    assert params["override_only"] is True
+
+
+def test_cmd_and_prefix_args(options):
+    argv = options["args"]["argv"]
+    assert argv[:2] == ["--custom", "value"]
+    assert argv.index("--ros-args") == 2
+
+    assert options["prefix"]["env"]["PROBE_FROM_PREFIX"] == "1"
+    assert options["prefix"]["fullname"] == "/prefixed"
+
+
+def test_raw_nodes_only_get_their_cmd_args(options):
+    raw = options["raw"]
+    assert raw["argv"] == ["--ros-args", "-r", "__node:=raw_custom"]
+    assert raw["fullname"] == "/raw_custom"
+
+
+def test_log_level(options):
+    assert options["debug"]["log_level"] == logging.DEBUG
+    assert options["plain"]["log_level"] == logging.INFO
+
+
+def test_isolated_env(options):
+    assert options["plain"]["env"]["PROBE_HOST_ONLY"] == "1"
+    assert "PROBE_HOST_ONLY" not in options["isolated"]["env"]
+    assert options["isolated"]["env"]["PROBE_ID"] == "isolated"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="rcl matches qualified remaps against the node's remapped name, so qualifying __ns "
+    "and other remaps with the original name has no effect once __node is remapped",
+)
+def test_remap_qualifiers(options):
+    qualified = options["qualified"]
+    assert qualified["fullname"] == "/q/qualified"
+    assert qualified["topic"] == "/qualified_chatter"
+
+    # Name and namespace remaps target a node named "nobody", the topic remap is unqualified
+    misqualified = options["misqualified"]
+    assert misqualified["fullname"] == "/probe"
+    assert misqualified["topic"] == "/unqualified_chatter"

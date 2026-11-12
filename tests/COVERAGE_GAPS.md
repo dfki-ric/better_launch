@@ -8,7 +8,9 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`.
 - Unresponsive nodes are force killed after `--bl-force-kill-delay`. `Node.shutdown()` with its default timeout of 0 lets the node stop gracefully.
 - The launcher exits with its last node, or stays up with `keep_alive`. Node exits are logged, nodes are respawned (also when they are the last node), and `on_exit` is called once all respawns are used up. Deliberately stopped nodes and nodes stopped during shutdown are not respawned.
 - Nodes outlive the thread that started them (e.g. `run_later` callbacks).
-- Nodes receive names, namespaces (including nested and absolute groups), remaps, env, `use_sim_time`, param files, `load_params` results and qualified params as declared. Python types survive the trip, including strings that look like numbers or bools.
+- Nodes receive names, namespaces (including nested and absolute groups), remaps, env (merged or isolated), `use_sim_time`, param files (later files override earlier ones), params given as a file path, `load_params` results, qualified params, `cmd_args`, `prefix_args`, raw command lines and log levels as declared. Python types survive the trip, including strings that look like numbers or bools.
+- `find` resolves packages, files, executables, subdirs and the launchfile's own package through the ament index.
+- Nodes and groups can be queried (`query_node(s)`, `does_node_exist`, `all_ros2_node_names`, `get_groups`, `find_group_for_namespace` with relative namespaces), and unique names are unique.
 - Launch args are typed, defaulted, required and validated from the function signature, and `--help` is generated from it and the docstring. They work identically through `python3 file.py`, `bl` and `ros2 launch`.
 - Settings resolve with priority CLI > env > launchfile, end to end.
 - better_launch can include python and TOML better_launch files (declared args passed, includer's settings and groups apply, executed before `include()` returns) and plain ROS2 files. It can also be included by ROS2 files.
@@ -19,10 +21,13 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`.
 
 ## Known defects (strict xfails)
 
-None at the moment. When a test for documented behaviour fails because of a defect that is not fixed right away, mark it `xfail(strict=True)` with the root cause as reason and list it here:
+When a test for documented behaviour fails because of a defect that is not fixed right away, mark it `xfail(strict=True)` with the root cause as reason and list it here:
 
 | Area | Defect | Tests |
 |---|---|---|
+| Nodes | `remap_qualifier` qualifies `__ns` and all other remaps with the node's original name, but rcl matches them against the already remapped name. Since better_launch always remaps `__node`, only the name remap takes effect. Fix: qualify `__node` with `remap_qualifier` and everything else with the node's own name | `test_node_configuration.py::test_remap_qualifiers` |
+| Nodes | `get_nodes` collects nodes group by group instead of in order of creation. `shutdown` relies on it, so nodes spread across groups are not shut down in reverse order | `test_node_queries.py::test_get_nodes_returns_nodes_in_order_of_creation`, `::test_nodes_are_shut_down_in_reverse_order_across_groups` |
+| Groups | `find_group_for_namespace` splits absolute namespaces into an empty first segment, so they are never found, and `create=True` adds a group with an empty namespace | `test_node_queries.py::test_find_group_for_absolute_namespace` |
 
 ## Risks found but not tested
 - **Default wait times are too short for DDS discovery.** fastrtps discovery took up to 3.6s on the test machine, but `ros_waittime` defaults to 3.0s. `lifecycle_waittime` defaults to 0.01s, so lifecycle nodes may silently not be transitioned. The tests pass explicit larger values; with defaults "interact right after starting" is unreliable.
@@ -40,8 +45,8 @@ None at the moment. When a test for documented behaviour fails because of a defe
 - **ROS helpers on `BetterLaunch`**: publishers, subscribers, services, actions, `wait_for_topic`/`wait_for_service`, `qos_profile`, live params, the `${param: }` substitution and node introspection (`get_published_services` etc.).
 - **`convenience` and `gazebo` modules.**
 - **Foreign node management** (`manage_foreign_nodes`, `get_foreign_nodes`, `query_nodes` with foreign nodes).
-- **`find()` package resolution**: the tests only use absolute paths. `bl` package and launchfile selection, and shell completion, are untested.
-- **Node options**: `process()`/`exec()`, `use_shell`, `isolate_env`, `prefix_args`, `cmd_args`, `log_level`, `remap_qualifier`, niceness.
+- **`bl` package and launchfile selection**, and shell completion.
+- **Node options**: `process()`/`exec()`, `use_shell`, niceness, `hidden`/`anonymous` combined with groups.
 - **Own log files** (`own_log`); colormodes, `print_limit` and log formats as rendered.
 - **Shutdown details**: lifecycle FINALIZED transition, component unloading order, shutdown callbacks.
 - **Composition variants**: multithreaded and isolated containers, component remaps and params, intra-process comms.

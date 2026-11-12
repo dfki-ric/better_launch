@@ -60,6 +60,8 @@ def main() -> None:
         topic=pub.topic_name,
         params={name: p.value for name, p in node._parameters.items()},
         env={k: v for k, v in os.environ.items() if k.startswith("PROBE_")},
+        argv=sys.argv[1:],
+        log_level=node.get_logger().get_effective_level(),
     )
 
     if os.environ.get("PROBE_PRINT"):
