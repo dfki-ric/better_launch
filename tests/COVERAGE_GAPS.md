@@ -12,19 +12,15 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`. Known defects are pin
 - Launch args are typed, defaulted, required and validated from the function signature, and `--help` is generated from it and the docstring. They work identically through `python3 file.py`, `bl` and `ros2 launch`.
 - Settings resolve with priority CLI > env > launchfile, end to end.
 - better_launch can include python and TOML better_launch files (declared args passed, includer's settings and groups apply, executed before `include()` returns) and plain ROS2 files. It can also be included by ROS2 files.
-- TOML launchfiles work with launch args (including required ones), substitutions (`${key}`, `${env: }`, `${eval: }`, nesting), `if`/`unless` and context children.
+- TOML launchfiles work with launch args (including required ones), substitutions (`${key}`, `${env: }`, `${eval: }`, nesting), `if`/`unless` and context children (as subtables or arrays of tables).
 - Lifecycle nodes reach `active` by default or the requested stage. Components are loaded into new and reused containers.
 - Node output reaches the screen attributed to its node.
-- The TOML parser matches `tomllib` for standard TOML.
+- The TOML parser keeps comments as docstrings and supports bare types for required args on top of `tomllib`, without changing the parsed values.
 
 ## Known defects (strict xfails)
 
 | Area | Defect | Tests |
 |---|---|---|
-| TOML | Arrays of tables (`[[x.children]]`) are documented but rejected by the parser | `unit/test_toml_parser.py::test_arrays_of_tables` |
-| TOML | A comment inside a multiline array turns the value into a garbage string | `::test_comments_inside_multiline_arrays` |
-| TOML | Quoted keys containing dots are split like dotted keys | `::test_quoted_keys_containing_dots` |
-| TOML | Unparseable values (unterminated strings, unclosed arrays) silently become strings | `::test_malformed_values_are_rejected` |
 | TOML | Any `}` in a call table string raises, even without `${` (JSON, format strings) | `unit/test_substitutions.py::test_braces_without_substitutions_are_unchanged` |
 | Params | With dropped qualifiers (always the case for namespaced nodes) the node name part is not matched, so params meant for other nodes leak in | `unit/test_params.py::test_dropped_qualifiers_still_match_node_names` |
 | Params | A leading `**` in a `load_params` qualifier does not match | `::test_load_params_double_star_matches_any_prefix` |

@@ -37,3 +37,14 @@ func = "node"
 package = ""
 executable = "${env: BL_TEST_LAUNCHFILES}/probe_node.py"
 name = "grouped"
+
+[array_ns]
+func = "group"
+namespace = "array_ns"
+
+# Children may also be declared as an array of tables
+[[array_ns.children]]
+func = "node"
+package = ""
+executable = "${env: BL_TEST_LAUNCHFILES}/probe_node.py"
+name = "from_array"

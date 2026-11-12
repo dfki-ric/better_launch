@@ -86,9 +86,30 @@ enabled = true
 [client]
 name = "c"
 """,
-    "dotted_and_bare_keys": """
+    "dotted_and_quoted_keys": """
 a.b.c = 1
-bare-key_1 = 3
+"quoted.key" = 2
+a."quoted.inner" = 3
+bare-key_1 = 4
+""",
+    "comments_inside_multiline_arrays": """
+values = [
+    1,  # a comment
+    # another comment
+    2,
+]
+""",
+    "arrays_of_tables": """
+[[composer.children]]
+func = "component"
+name = "a"
+
+[[composer.children]]
+func = "component"
+name = "b"
+
+[[composer.children.nested]]
+value = 1
 """,
     "comments": """
 # a comment
@@ -104,63 +125,46 @@ def test_matches_standard_library(name):
     assert without_comments(loads(text)) == tomllib.loads(text)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="arrays of tables are documented for children but the parser rejects them",
+@pytest.mark.parametrize(
+    "text", ["[table", "just some words", 'key = "unterminated', "key = [1, 2"]
 )
-def test_arrays_of_tables():
-    text = """
-[[composer.children]]
-func = "component"
-name = "a"
-
-[[composer.children]]
-func = "component"
-name = "b"
-"""
-    assert without_comments(loads(text)) == tomllib.loads(text)
-
-
-@pytest.mark.xfail(
-    strict=True, reason="a comment inside a multiline array garbles the value"
-)
-def test_comments_inside_multiline_arrays():
-    text = """
-values = [
-    1,  # a comment
-    2,
-]
-"""
-    assert without_comments(loads(text)) == tomllib.loads(text)
-
-
-@pytest.mark.xfail(strict=True, reason="quoted keys are split on dots like dotted keys")
-def test_quoted_keys_containing_dots():
-    text = '"quoted.key" = 2'
-    assert without_comments(loads(text)) == tomllib.loads(text)
-
-
-@pytest.mark.parametrize("text", ["[table", "just some words"])
 def test_invalid_toml_is_rejected(text):
     with pytest.raises(ValueError):
         loads(text)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="values that cannot be parsed silently become strings, so typos go unnoticed",
-)
-@pytest.mark.parametrize("text", ['key = "unterminated', "key = [1, 2"])
-def test_malformed_values_are_rejected(text):
-    with pytest.raises(ValueError):
-        loads(text)
+def test_errors_report_the_original_line():
+    with pytest.raises(ValueError, match="line 3"):
+        loads("a = int\nb = 1\nc = 1 2\nd = 3")
 
 
 @pytest.mark.parametrize(
-    "name, cls", [("int", int), ("float", float), ("str", str), ("bool", bool)]
+    "name, cls",
+    [("int", int), ("float", float), ("str", str), ("bool", bool), ("list", list)],
 )
 def test_bare_types_declare_required_args(name, cls):
     assert loads(f"arg = {name}") == {"arg": cls}
+    assert loads(f"[t]\narg = {name}  # required") == {"t": {"arg": cls}}
+
+
+def test_statements_inside_multiline_values_are_ignored():
+    text = """
+text = \"\"\"
+# not a comment
+[not.a.table]
+key = bool
+\"\"\"
+values = [
+    "# not a comment",
+    # a comment that must not be attached to anything
+]
+after = bool
+"""
+    data = loads(text)
+    assert data["text"] == "# not a comment\n[not.a.table]\nkey = bool\n"
+    assert data["values"] == ["# not a comment"]
+    assert data["after"] is bool
+    assert not [k for k in data if k.startswith("__comment")]
 
 
 def test_comments_are_kept_as_docstrings():
@@ -182,3 +186,49 @@ key = 2
     assert data["__comment_arg__"] == "Describes the argument"
     assert data["table"]["__comment__"] == "Describes the table"
     assert data["table"]["__comment_key__"] == "Describes the key"
+
+
+def test_comments_in_arrays_of_tables_stay_with_their_element():
+    data = loads(
+        """# Docstring, otherwise the first comment would become it
+
+# First child
+[[composer.children]]
+# First name
+name = "a"
+
+# Second child
+[[composer.children]]
+# Second name
+name = "b"
+"""
+    )
+
+    first, second = data["composer"]["children"]
+    assert first == {
+        "__comment__": "First child",
+        "__comment_name__": "First name",
+        "name": "a",
+    }
+    assert second == {
+        "__comment__": "Second child",
+        "__comment_name__": "Second name",
+        "name": "b",
+    }
+
+
+def test_string_edge_cases_do_not_confuse_comment_tracking():
+    text = "\n".join(
+        [
+            r"win = 'C:\dir\'",
+            r'basic = "quote \" and backslash \\"',
+            'multi = ["""a"""", 1]',
+            "literal = '''b'''''",
+            "",
+            "# Describes next",
+            "next = 1",
+        ]
+    )
+    data = loads(text)
+    assert without_comments(data) == tomllib.loads(text)
+    assert data["__comment_next__"] == "Describes next"

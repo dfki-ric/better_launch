@@ -101,7 +101,7 @@ While TOML has support for comments (using `#`), existing parsers either don't p
 # Silence, then motion
 
 # I mean, who doesn't?
-i_like_haikus = True
+i_like_haikus = true
 ```
 
 ```bash

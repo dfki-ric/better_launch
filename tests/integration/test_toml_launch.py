@@ -30,13 +30,14 @@ def run_toml(launch, name: str, *args: str, expected: int) -> dict[str, dict]:
 @pytest.mark.parametrize("enable", [True, False])
 def test_basic_toml_launchfile(launch, enable):
     nodes = run_toml(
-        launch, "basic.launch.toml", "--enable", str(enable).lower(), expected=3
+        launch, "basic.launch.toml", "--enable", str(enable).lower(), expected=4
     )
 
     assert set(nodes) == {
         "/toml_probe",
         "/enabled_probe" if enable else "/disabled_probe",
         "/toml_ns/grouped",
+        "/array_ns/from_array",
     }
 
     params = nodes["/toml_probe"]["params"]
