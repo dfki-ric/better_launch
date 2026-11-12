@@ -8,6 +8,7 @@ through env vars so that the launcher's env handling is exercised as well:
 - PROBE_IGNORE_SIGNALS: if set, ignore SIGINT and SIGTERM (requires a force kill)
 - PROBE_PRINT: print "probe says <value>" to stdout once up
 - PROBE_LOG: log "probe logs <value> info" and "... warn" through the ROS2 logger once up
+- PROBE_SAY_BYE: print "probe says bye <value>" to stdout when stopped by a signal
 """
 
 import os
@@ -77,6 +78,9 @@ def main() -> None:
 
     while stop_signal is None and time.monotonic() - start < exit_after:
         rclpy.spin_once(node, timeout_sec=0.05)
+
+    if stop_signal and os.environ.get("PROBE_SAY_BYE"):
+        print(f"probe says bye {os.environ['PROBE_SAY_BYE']}", flush=True)
 
     report(
         event="stopped" if stop_signal else "exited",

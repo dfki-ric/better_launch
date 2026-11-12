@@ -1,5 +1,7 @@
 from typing import Any, Iterable
 import os
+import sys
+import queue
 import platform
 import signal
 import logging
@@ -14,6 +16,9 @@ from setproctitle import setproctitle, getproctitle
 from better_launch.utils.better_logging import (
     LogSink,
     DEFAULT_OUTPUT,
+    get_log_dir,
+    get_log_file_handler,
+    get_screen_handler,
     ROS_LOG_ENV,
     RecordForwarder,
     StubbornHandler,
@@ -21,6 +26,19 @@ from better_launch.utils.better_logging import (
 from better_launch.utils import settings
 from better_launch.utils.processes import send_signal_to_ptree, FORCE_KILL
 from .abstract_node import AbstractNode
+
+
+def redirect_ros2_launch_logs() -> None:
+    """Make ROS2 launch write its own log files to a subdirectory of ours. Otherwise it would
+    create a log directory of its own and point "latest" to it. Must be called before ROS2
+    launch creates any loggers, e.g. when the first launch action is created.
+    """
+    import launch
+
+    if not launch.logging.launch_config.file_handlers:
+        ros2_log_dir = os.path.join(get_log_dir(), "ros2_launch")
+        os.makedirs(ros2_log_dir, exist_ok=True)
+        launch.logging.launch_config.log_dir = ros2_log_dir
 
 
 def _launchservice_worker(
@@ -43,14 +61,9 @@ def _launchservice_worker(
     # The child process will have clones of the host process' signal handlers installed (i.e. those
     # defined in launch_this), so we should rewire these, otherwise we'll get parallel calls
     def _on_sigint(signum: int, frame):
-        try:
-            ret = launch_service._shutdown(reason="SIGINT", due_to_sigint=True)
-            if ret:
-                # This way we suppress the "coroutine was never awaited" warning
-                ret.close()
-        finally:
-            # Recommended to use this special _exit call in child processes
-            os._exit(os.EX_OK)
+        # Let ROS2 launch shut down its processes, after which we exit normally so that all
+        # output is forwarded. Shutting down from another thread is the thread-safe way.
+        threading.Thread(target=launch_service.shutdown, daemon=True).start()
 
     def _on_sigterm(signum: int, frame):
         # Recommended to use this special _exit call in child processes
@@ -86,7 +99,37 @@ def _launchservice_worker(
     # in a proper subprocess and create a small launch file to load our actions. However,
     # there is no easy way to serialize a launch description...
     launch.logging.launch_config.screen_handler = StubbornHandler(std_handler)
+
+    redirect_ros2_launch_logs()
     logger = launch.logging.get_logger(name)
+
+    # ROS2 launch decides per process whether its output goes to the screen and/or log files.
+    # Instead of writing to its own files, we forward all process output together with these
+    # sinks, so that it ends up in our log files.
+    get_output_loggers = launch.logging.get_output_loggers
+
+    def forward_output_loggers(process_name, output_config):
+        loggers = get_output_loggers(process_name, output_config)
+        screen = launch.logging.launch_config.get_screen_handler()
+        common_log = launch.logging.launch_config.get_log_file_handler()
+
+        for logger in loggers:
+            sinks = set()
+            for handler in logger.handlers:
+                if handler is screen:
+                    sinks.add(LogSink.SCREEN)
+                elif handler is common_log:
+                    sinks.add(LogSink.LOG)
+                else:
+                    sinks.add(LogSink.OWN_LOG)
+
+            forwarder = RecordForwarder(sinks)
+            forwarder.add_listener(handle_record)
+            logger.handlers = [forwarder]
+
+        return loggers
+
+    launch.logging.get_output_loggers = forward_output_loggers
 
     launch_service = launch.LaunchService(argv=launchservice_args, noninteractive=True)
 
@@ -134,6 +177,9 @@ def _launchservice_worker(
     except Exception as e:
         logger.warning(f"Error while running ROS2 launch service: {e}")
         raise
+    finally:
+        # Tells the host that all records have been sent
+        log_queue.put(None)
 
 
 class Ros2LaunchWrapper(AbstractNode):
@@ -171,6 +217,8 @@ class Ros2LaunchWrapper(AbstractNode):
             params=None,
             output=output,
         )
+
+        redirect_ros2_launch_logs()
 
         self._launchservice_args = launchservice_args
 
@@ -275,18 +323,43 @@ class Ros2LaunchWrapper(AbstractNode):
     def _process_watcher(self):
         q = self._process_log_queue
 
-        while self.is_running:
+        while True:
             try:
-                # Blocking call, if we don't receive anything the queue was closed
-                record: logging.LogRecord = q.get()
-                if record is None:
+                record: logging.LogRecord = q.get(timeout=0.5)
+            except queue.Empty:
+                # The process may have been killed before it could tell us it's done
+                if not self.is_running:
                     break
+                continue
 
-                self.logger.handle(record)
+            if record is None:
+                break
+
+            try:
+                self._handle_record(record)
             except Exception as e:
                 self.logger.error(f"Receiving log record failed: {e}")
 
         self._mproc.close()
+
+    def _handle_record(self, record: logging.LogRecord) -> None:
+        sinks = getattr(record, "bl_sinks", None)
+        if sinks is None:
+            self.logger.handle(record)
+            return
+
+        # Process output goes where ROS2 launch wanted it, as far as our output allows
+        handlers = []
+        if LogSink.SCREEN in sinks and get_screen_handler() in self.logger.handlers:
+            handlers.append(get_screen_handler())
+        if LogSink.LOG in sinks and get_log_file_handler() in self.logger.handlers:
+            handlers.append(get_log_file_handler())
+        if LogSink.OWN_LOG in sinks:
+            logfile = record.name.strip("/").replace("/", os.path.sep) + ".log"
+            handlers.append(get_log_file_handler(logfile))
+
+        for handler in handlers:
+            handler.handle(record)
 
     def shutdown(
         self, reason: str, timeout: float = 0.0, signum: int = signal.SIGINT
@@ -299,10 +372,15 @@ class Ros2LaunchWrapper(AbstractNode):
             return mproc.exitcode or 0
 
         signame = signal.Signals(signum).name
-        self.logger.info(f"Sending signal {signame} to {repr(self)}")
+        self.logger.info(f"Sending signal {signame} to {self!r}")
 
         # This is a multiprocessing.Process, so we can't use shutdown_process here
-        send_signal_to_ptree(self.pid, signum)
+        if sys.platform == "win32":
+            send_signal_to_ptree(self.pid, signum)
+        else:
+            # ROS2 launch shuts down its processes itself. If we signalled its whole process
+            # group, its nodes would be interrupted twice.
+            os.kill(self.pid, signum)
 
         # Not waiting means the process gets no time to react, so we must not force kill it either
         if timeout is not None and timeout <= 0.0:
@@ -315,6 +393,13 @@ class Ros2LaunchWrapper(AbstractNode):
             send_signal_to_ptree(mproc.pid, FORCE_KILL)
             while mproc.is_alive():
                 mproc.join(0.5)
+
+        if sys.platform != "win32":
+            # Kill anything the launch service left behind in its process group
+            try:
+                os.killpg(mproc.pid, FORCE_KILL)
+            except ProcessLookupError:
+                pass
         
         return self._mproc.exitcode or 0    
 

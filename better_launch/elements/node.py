@@ -375,7 +375,7 @@ class Node(AbstractNode, LiveParamsMixin):
             # splits them into separate messages
             quiet = self._stopping and get_settings().quiet_shutdown
 
-            for level, created, msg in parse_output(bundle):
+            for level, created, source, msg in parse_output(bundle):
                 if quiet and level is None:
                     exception = get_interrupting_exception(msg)
                     if exception:
@@ -384,7 +384,9 @@ class Node(AbstractNode, LiveParamsMixin):
                         self.logger.info(f"Stopped by {exception}")
                         continue
 
-                record = make_output_record(self.logger.name, level, created, msg, stream)
+                # Processes may host several nodes, e.g. a container its components
+                name = source or self.logger.name
+                record = make_output_record(name, level, created, msg, stream)
                 self.logger.handle(record)
 
         # Output collection threads

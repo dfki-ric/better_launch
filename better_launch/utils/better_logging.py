@@ -32,7 +32,7 @@ from .settings import (
 
 
 # Log format string for ROS so that we can identify and reformat its log messages.
-ROSLOG_PATTERN_ROS = "%%{severity}%%{time}%%{message}"
+ROSLOG_PATTERN_ROS = "%%{severity}%%{time}%%{name}%%{message}"
 
 # Env vars for node processes so that their output can be parsed
 ROS_LOG_ENV = {
@@ -41,12 +41,18 @@ ROS_LOG_ENV = {
 }
 
 # Regular expression matching ROSLOG_PATTERN_ROS
-ROSLOG_PATTERN_BL = r"%%(?P<levelname>\w+)%%(?P<created>[\d.]+)%%(?P<msg>[\s\S]*)"
+ROSLOG_PATTERN_BL = (
+    r"%%(?P<levelname>\w+)%%(?P<created>[\d.]+)%%(?P<name>[^%\n]*)%%(?P<msg>[\s\S]*)"
+)
 
 # Regular expression matching rcutils' default output format, used by nodes that changed theirs
 ROSLOG_PATTERN_DEFAULT = (
-    r"\[(?P<levelname>[A-Z]+)\] \[(?P<created>[\d.]+)\] \[[^\]]*\]: (?P<msg>[\s\S]*)"
+    r"\[(?P<levelname>[A-Z]+)\] \[(?P<created>[\d.]+)\] \[(?P<name>[^\]]*)\]: "
+    r"(?P<msg>[\s\S]*)"
 )
+
+# Prefixes of ROS2's own loggers, which don't represent a node
+_ros_internal_loggers = ("rcl", "rmw", "rcutils")
 
 _known_formats = [re.compile(ROSLOG_PATTERN_BL), re.compile(ROSLOG_PATTERN_DEFAULT)]
 _ansi_codes = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -68,12 +74,17 @@ def strip_ansi(text: str) -> str:
     return _ansi_codes.sub("", text)
 
 
-def parse_output(lines: Iterable[str]) -> list[tuple[int, float, str]]:
+def parse_output(lines: Iterable[str]) -> list[tuple[int, float, str, str]]:
     """Split the output lines of a process into log messages.
 
-    Lines in a known ROS2 log format start a new message with its severity and time. Any other
-    line continues the previous message, or starts a message of unknown severity (None) if there
-    is none.
+    Lines in a known ROS2 log format start a new message with its severity, time and source.
+    Any other line continues the previous message, or starts a message of unknown severity if
+    there is none.
+
+    The source is the node a message was logged by, e.g. `/ns/talker` for the logger name
+    `ns.talker`. This allows to tell the nodes of a process apart, e.g. components in a
+    container. Messages of ROS2's own loggers like `rcl` have no source, instead their logger
+    name is prepended to the message.
 
     Parameters
     ----------
@@ -82,8 +93,8 @@ def parse_output(lines: Iterable[str]) -> list[tuple[int, float, str]]:
 
     Returns
     -------
-    list[tuple[int, float, str]]
-        The log level, timestamp and text of each message. Level and timestamp are None if
+    list[tuple[int, float, str, str]]
+        The log level, timestamp, source and text of each message. All but the text are None if
         unknown.
     """
     messages = []
@@ -92,11 +103,18 @@ def parse_output(lines: Iterable[str]) -> list[tuple[int, float, str]]:
         match = next((m for fmt in _known_formats if (m := fmt.match(plain))), None)
         if match:
             level = severity_to_loglevel(match["levelname"])
-            messages.append([level, float(match["created"]), match["msg"]])
+            name, msg = match["name"], match["msg"]
+            if not name or name.startswith(_ros_internal_loggers):
+                source = None
+                if name:
+                    msg = f"[{name}] {msg}"
+            else:
+                source = "/" + name.replace(".", "/")
+            messages.append([level, float(match["created"]), source, msg])
         elif messages:
-            messages[-1][2] += "\n" + line
+            messages[-1][3] += "\n" + line
         else:
-            messages.append([None, None, line])
+            messages.append([None, None, None, line])
 
     return [tuple(m) for m in messages]
 
@@ -343,16 +361,20 @@ class PrettyLogFormatter(logging.Formatter):
 
 
 class RecordForwarder(logging.Handler):
-    def __init__(self, level: int = logging.NOTSET):
+    def __init__(self, sinks: Iterable[LogSink] = None, level: int = logging.NOTSET):
         """A log handler that forwards any records it receives to callbacks. Records of process
         output from ROS2 launch are parsed like the output of our own nodes first.
 
         Parameters
         ----------
+        sinks : Iterable[LogSink], optional
+            Where the receiver should write the forwarded records to. Stored on each record as
+            `bl_sinks`. If None, the receiver decides.
         level : int, optional
             The minimum logging level this handler accepts.
         """
         super().__init__(level)
+        self.sinks = sorted(sinks) if sinks is not None else None
         self.listeners = []
 
     def add_listener(self, callback: Callable[[logging.LogRecord], None]):
@@ -363,9 +385,13 @@ class RecordForwarder(logging.Handler):
         # loggers, formatted as "[<process>] <line>"
         stream = record.name.rsplit("-", 1)[-1]
         if stream in ("stdout", "stderr"):
-            name, _, line = record.getMessage().partition("] ")
-            level, created, msg = parse_output([line])[0]
-            record = make_output_record(name.lstrip("["), level, created, msg, stream)
+            process, _, line = record.getMessage().partition("] ")
+            level, created, source, msg = parse_output([line])[0]
+            name = source or process.lstrip("[")
+            record = make_output_record(name, level, created, msg, stream)
+
+        if self.sinks is not None:
+            record.bl_sinks = self.sinks
 
         for cb in self.listeners:
             cb(record)

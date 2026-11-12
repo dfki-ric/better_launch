@@ -1,11 +1,12 @@
 """Lifecycle nodes are brought into their target stage and components are loaded into composers.
 Verified from outside the launch process."""
 
+import re
 import signal
 
 import pytest
 
-from harness import PYTHON, Launch, launchfile
+from harness import PYTHON, Launch, launchfile, wait_until
 
 
 @pytest.fixture(scope="module")
@@ -34,6 +35,18 @@ def test_lifecycle_node_reaches_requested_stage(features, ros):
 )
 def test_components_are_loaded(features, ros, fullname):
     ros.wait_for_node(fullname)
+
+
+def test_component_output_is_attributed_to_the_component(features):
+    """Components share their container's process and output."""
+    wait_until(
+        lambda: "Publishing: 'Hello World" in features.output,
+        15,
+        lambda: features.describe(),
+    )
+    lines = re.sub(r"\x1b\[[0-9;]*m", "", features.output).splitlines()
+    idx = next(i for i, line in enumerate(lines) if "Publishing: 'Hello World" in line)
+    assert "[/comp/talker]" in lines[idx - 1]
 
 
 # NOTE must remain the last test using the features fixture

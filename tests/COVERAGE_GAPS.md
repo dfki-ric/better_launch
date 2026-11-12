@@ -16,17 +16,15 @@ Tests run on Linux with ROS2 Jazzy and `rmw_fastrtps_cpp`.
 - better_launch can include python and TOML better_launch files (declared args passed, includer's settings and groups apply, executed before `include()` returns) and plain ROS2 files. It can also be included by ROS2 files.
 - TOML launchfiles work with launch args (including required ones), substitutions (`${key}`, `${env: }`, `${eval: }`, nesting), `if`/`unless` and context children (as subtables or arrays of tables).
 - Lifecycle nodes reach `active` by default or the requested stage. Components are loaded into new and reused containers.
-- All output reaches better_launch: python loggers of launchfiles and libraries, and attributed to its node: ROS logs, prints, non-ROS processes (tracebacks stay together), nodes with their own log format or an isolated env, and ROS logs of nodes from included ROS2 launchfiles. Output sinks are exact: by default output goes to the screen and the common log file, `log` only to the log file, `own_log` only to the node's own file, `none` nowhere. Screen and file log levels apply to the severity of ROS log messages, output of unknown severity is never filtered, `print_limit` only affects the screen, log files contain no color codes, and `colormode none` produces none on screen either.
+- All output reaches better_launch: python loggers of launchfiles and libraries, and attributed to its node: ROS logs, prints, non-ROS processes (tracebacks stay together), nodes with their own log format or an isolated env, and nodes from included ROS2 launchfiles (their output goes where ROS2 launch wanted it, ends up in better_launch's log files, and is not lost on shutdown). Components are told apart from their container. Output sinks are exact: by default output goes to the screen and the common log file, `log` only to the log file, `own_log` only to the node's own file, `none` nowhere. Screen and file log levels apply to the severity of ROS log messages, output of unknown severity is never filtered, `print_limit` only affects the screen, log files contain no color codes, and `colormode none` produces none on screen either.
 - The TOML parser keeps comments as docstrings and supports bare types for required args on top of `tomllib`, without changing the parsed values.
 
 ## Known defects (strict xfails)
 
-When a test for documented behaviour fails because of a defect that is not fixed right away, mark it `xfail(strict=True)` with the root cause as reason and list it here:
+None at the moment. When a test for documented behaviour fails because of a defect that is not fixed right away, mark it `xfail(strict=True)` with the root cause as reason and list it here:
 
 | Area | Defect | Tests |
 |---|---|---|
-| Logging | The injected `RCUTILS_CONSOLE_OUTPUT_FORMAT` has no `{name}`, so output is attributed to the process instead of the node (e.g. ROS2 launch's process name, or a container instead of its components) | `::test_ros_logs_of_included_ros2_nodes_are_attributed_to_the_node` |
-| Logging | ROS2 launch writes `log` output of its nodes (stdout by default) to its own log files in the launch service process, bypassing better_launch | `::test_stdout_of_included_ros2_nodes_reaches_better_launch_logs` |
 
 ## Risks found but not tested
 - **Default wait times are too short for DDS discovery.** fastrtps discovery took up to 3.6s on the test machine, but `ros_waittime` defaults to 3.0s. `lifecycle_waittime` defaults to 0.01s, so lifecycle nodes may silently not be transitioned. The tests pass explicit larger values; with defaults "interact right after starting" is unreliable.
@@ -35,6 +33,8 @@ When a test for documented behaviour fails because of a defect that is not fixed
 - **Wrapping a foreign container once raised a `TypeError`** in `compose()` while duplicate node names existed. Not reproduced since.
 - **Undeclared launch configurations reach the launch function.** `generate_launch_description` passes all launch configurations to it, including ones it didn't declare, so a parent ROS2 launchfile with additional configurations would raise a `TypeError` unless the function takes `**kwargs`. From code reading.
 - **`load_params` has global side effects and inconsistent docs.** It adds a yaml resolver to the global `yaml.SafeLoader` on every call. Its docstring both says it raises and that it returns `{}` for unmatched qualifiers (it returns `{}`). A stripped qualifier matching several sections merges them, so later sections win for params of the same name.
+- **ROS2 launch may still create its own log directory** if launch actions are created by user code before handing them to `bl.ros2_actions()`, which also repoints `latest`. better_launch only redirects ROS2 launch's logs before creating launch actions itself.
+- **Tracebacks of nodes started by ROS2 launch are split into one record per line**, since ROS2 launch forwards each line separately. They are not condensed by `quiet_shutdown` either.
 - **The TOML docs show the wrong substitution syntax.** `docs/howto/toml.md` documents `${env X}`, but the code requires `${env: X}`, as the examples use.
 - **`find_process_for_node` builds regexes from unescaped names.**
 

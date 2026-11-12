@@ -22,6 +22,7 @@ def generate_launch_description():
                 additional_env={
                     "PROBE_PRINT": "TOKEN_ROS2_PRINT",
                     "PROBE_LOG": "TOKEN_ROS2_LOG",
+                    "PROBE_SAY_BYE": "TOKEN_ROS2_BYE",
                 },
             ),
         ]

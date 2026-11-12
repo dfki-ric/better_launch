@@ -56,6 +56,7 @@ from better_launch.elements import (
     get_package_for_path,
     find_foreign_nodes,
 )
+from better_launch.elements.ros2_launch_wrapper import redirect_ros2_launch_logs
 from better_launch.utils.introspection import (
     find_function_frame,
     find_calling_frame,
@@ -2261,6 +2262,7 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
 
     def _include_ros2_launchfile(self, file_path: str, **kwargs) -> None:
         # Delegate to ros2 launch service
+        redirect_ros2_launch_logs()
         from launch.actions import IncludeLaunchDescription
         from launch.launch_description_sources import (
             AnyLaunchDescriptionSource,

@@ -21,25 +21,33 @@ from better_launch.utils.better_logging import (
 def test_parse_output_recognizes_known_formats():
     messages = parse_output(
         [
-            "%%WARN%%1700000000.5%%from our format",
+            "%%WARN%%1700000000.5%%ns.talker%%from our format",
             "[ERROR] [1700000001.25] [some.node]: from the default format",
             "\x1b[33m[INFO] [1700000002.0] [colored]: with color codes\x1b[0m",
         ]
     )
     assert messages == [
-        (logging.WARNING, 1700000000.5, "from our format"),
-        (logging.ERROR, 1700000001.25, "from the default format"),
-        (logging.INFO, 1700000002.0, "with color codes"),
+        (logging.WARNING, 1700000000.5, "/ns/talker", "from our format"),
+        (logging.ERROR, 1700000001.25, "/some/node", "from the default format"),
+        (logging.INFO, 1700000002.0, "/colored", "with color codes"),
+    ]
+
+
+def test_parse_output_keeps_ros_internal_loggers_with_the_process():
+    messages = parse_output(["%%WARN%%1.0%%rcl%%internal", "%%INFO%%2.0%%%%no name"])
+    assert messages == [
+        (logging.WARNING, 1.0, None, "[rcl] internal"),
+        (logging.INFO, 2.0, None, "no name"),
     ]
 
 
 def test_parse_output_continues_messages_and_keeps_unknown_text():
     messages = parse_output(
-        ["plain text", "more plain text", "%%INFO%%1.0%%log", "continued"]
+        ["plain text", "more plain text", "%%INFO%%1.0%%node%%log", "continued"]
     )
     assert messages == [
-        (None, None, "plain text\nmore plain text"),
-        (logging.INFO, 1.0, "log\ncontinued"),
+        (None, None, None, "plain text\nmore plain text"),
+        (logging.INFO, 1.0, "/node", "log\ncontinued"),
     ]
 
 

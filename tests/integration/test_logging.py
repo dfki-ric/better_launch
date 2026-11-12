@@ -177,19 +177,21 @@ def test_ros_logs_of_included_ros2_nodes(ros2_include_run):
     assert "probe logs TOKEN_ROS2_LOG warn" in run.common_log
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="the injected RCUTILS format has no {name}, so output is attributed to the process (here ROS2 launch's process name) instead of the node",
-)
 def test_ros_logs_of_included_ros2_nodes_are_attributed_to_the_node(ros2_include_run):
     assert "ros2_probe" in ros2_include_run.header_of("probe logs TOKEN_ROS2_LOG warn")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ROS2 launch writes 'log' output to its own log files in the launch service process",
-)
 def test_stdout_of_included_ros2_nodes_reaches_better_launch_logs(ros2_include_run):
     """ROS2 launch sends stdout of nodes only to its log file by default. It must still end up
     in better_launch's log, not in a separate one of the ROS2 launch service."""
     assert "probe says TOKEN_ROS2_PRINT" in ros2_include_run.common_log
+
+
+def test_output_of_included_ros2_nodes_is_not_lost_on_shutdown(ros2_include_run):
+    assert "probe says bye TOKEN_ROS2_BYE" in ros2_include_run.common_log
+
+
+def test_ros2_launch_keeps_our_log_directory(ros2_include_run):
+    """ROS2 launch must not create a log directory of its own and point "latest" to it."""
+    latest = ros2_include_run.log_dir.parent / "latest"
+    assert latest.resolve() == ros2_include_run.log_dir.resolve()
