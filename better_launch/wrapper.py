@@ -157,7 +157,7 @@ def _init_signal_handlers() -> None:
     signal.signal(signal.SIGINT, sigint_handler)
 
     if platform.system() == "Windows":
-        signal.signal(signal.SIGQUIT, sigterm_handler)
+        signal.signal(signal.SIGBREAK, sigterm_handler)
     else:
         signal.signal(signal.SIGTERM, sigterm_handler)
 

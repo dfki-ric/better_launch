@@ -1081,8 +1081,8 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
             depth=queue_size or 10,
             reliability=reliability,
             durability=durability,
-            lifespan=Duration(seconds=deadline),
-            deadline=Duration(seconds=lifespan),
+            lifespan=Duration(seconds=lifespan),
+            deadline=Duration(seconds=deadline),
             liveliness=liveliness,
             liveliness_lease_duration=Duration(seconds=alive_timeout),
         )
