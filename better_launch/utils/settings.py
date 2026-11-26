@@ -112,6 +112,11 @@ class BetterLaunchSettings:
         click.STRING,
         "Format used for writing log messages to the log file",
     )
+    quiet_shutdown: bool = _setting(
+        True,
+        click.BOOL,
+        "Condense tracebacks and exit codes of nodes interrupted by a shutdown",
+    )
     use_sim_time: bool = _setting(
         False,
         click.BOOL,

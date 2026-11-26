@@ -1,0 +1,50 @@
+# Exercises launch args, substitutions, conditions and context children
+
+# Required launch argument
+enable = bool
+
+probe_name = "toml_probe"
+count = 2
+bl_eval_mode = "full"
+
+[main_probe]
+func = "node"
+package = ""
+executable = "${env: BL_TEST_LAUNCHFILES}/probe_node.py"
+name = "${probe_name}"
+params = { count = "${count}", label = "count is ${count}", doubled = "${eval: ${count} * 2}", from_env = "${env: BL_TEST_UNSET_VAR fallback}" }
+
+[enabled]
+if = "${enable}"
+func = "node"
+package = ""
+executable = "${env: BL_TEST_LAUNCHFILES}/probe_node.py"
+name = "enabled_probe"
+
+[disabled]
+unless = "${enable}"
+func = "node"
+package = ""
+executable = "${env: BL_TEST_LAUNCHFILES}/probe_node.py"
+name = "disabled_probe"
+
+[ns]
+func = "group"
+namespace = "toml_ns"
+
+[ns.children.grouped]
+func = "node"
+package = ""
+executable = "${env: BL_TEST_LAUNCHFILES}/probe_node.py"
+name = "grouped"
+
+[array_ns]
+func = "group"
+namespace = "array_ns"
+
+# Children may also be declared as an array of tables
+[[array_ns.children]]
+func = "node"
+package = ""
+executable = "${env: BL_TEST_LAUNCHFILES}/probe_node.py"
+name = "from_array"

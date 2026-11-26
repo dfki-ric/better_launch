@@ -1,3 +1,4 @@
+import copy
 import fnmatch
 
 
@@ -57,7 +58,22 @@ def glob_dict(data: dict, pattern: str, invert: bool = False, strip: bool = True
         
         # Strip the matched qualifiers if desired
         for old, new in renames.items():
-            sub[new] = sub.pop(old)
+            value = sub.pop(old)
+            if not new:
+                if not isinstance(value, dict):
+                    # Nothing left to strip
+                    sub[old] = value
+                    continue
+
+                # The key matched entirely, so its content takes its place
+                stripped = value
+            else:
+                stripped = {new: value}
+
+            # Several keys may be stripped to the same remainder, merge instead of overwriting
+            merged = deep_merge(sub, stripped)
+            sub.clear()
+            sub.update(merged)
         
         # Return True if content remaining
         return bool(sub)
@@ -69,54 +85,71 @@ def glob_dict(data: dict, pattern: str, invert: bool = False, strip: bool = True
         if not pat:
             # Pattern exhausted but key remains - no match
             return False, key
-        
-        # Consume key_parts against pat elements one by one
-        remaining_key, remaining_pat = consume(key_parts, pat)
-        if remaining_pat is None:
-            return False, key
-        
-        # Pattern fully consumed: keep this node entirely
-        if not remaining_pat and not remaining_key:
-            return True, ""
-        
-        # Pattern still has elements: recurse into children
-        child = sub[key]
-        if not isinstance(child, dict):
-            # Can't go deeper but pattern isn't done
-            return False, key
-        
-        # Pat exhausted but key had extra parts (e.g. key "a/b", pattern "a"),
-        # this is still a match
-        if not remaining_pat and remaining_key:
-            stripped = "/".join(remaining_key) if strip else key
-            return True, stripped
-        
-        survived = match(child, remaining_pat)
-        return survived, key
 
-    def consume(key_parts: list[str], pat: list[str]) -> tuple[list[str], list[str]]:
-        """Step through key_parts and pat, trying to match the two, then return what remains."""
+        # Consume key_parts against pat elements one by one
+        candidates = consume(key_parts, pat)
+        child = sub[key]
+
+        for remaining_key, remaining_pat in candidates:
+            if remaining_pat:
+                continue
+
+            # Pattern fully consumed: keep this node entirely
+            if not remaining_key:
+                return True, ""
+
+            # Pat exhausted but key had extra parts (e.g. key "a/b", pattern "a"),
+            # this is still a match
+            if isinstance(child, dict):
+                stripped = "/".join(remaining_key) if strip else key
+                return True, stripped
+
+        # Pattern still has elements: recurse into children
+        if not isinstance(child, dict):
+            return False, key
+
+        for _, remaining_pat in candidates:
+            if not remaining_pat:
+                continue
+
+            # Matching prunes the dict, so only apply it once we know which candidate works
+            trial = copy.deepcopy(child)
+            if match(trial, remaining_pat):
+                sub[key] = trial
+                return True, key
+
+        return False, key
+
+    def consume(
+        key_parts: list[str], pat: list[str]
+    ) -> list[tuple[list[str], list[str]]]:
+        """Step through key_parts and pat, trying to match the two, then return all possible
+        remainders of both. Returns an empty list if they don't match."""
         key_idx, pat_idx = 0, 0
         while key_idx < len(key_parts) and pat_idx < len(pat):
             sub_pat = pat[pat_idx]
             sub_key = key_parts[key_idx]
 
             if sub_pat == "**":
-                # Big wildcard pattern will consume the remaining key parts
-                return ([], pat[pat_idx + 1 :])
+                # Big wildcard pattern matches any number of key parts
+                return [
+                    candidate
+                    for i in range(key_idx, len(key_parts) + 1)
+                    for candidate in consume(key_parts[i:], pat[pat_idx + 1 :])
+                ]
             elif sub_key == "*" or fnmatch.fnmatch(sub_key, sub_pat):
                 # fnmatch also handles the * sub-pattern
                 key_idx += 1
                 pat_idx += 1
             elif sub_key == "**":
                 # Big wildcard key will consume the remaining pattern
-                return ([], [])
+                return [([], [])]
             else:
                 # Mismatch
-                return (None, None)
+                return []
 
         # Either the pattern parts or the key parts were exhausted
-        return (key_parts[key_idx:], pat[pat_idx:])
+        return [(key_parts[key_idx:], pat[pat_idx:])]
 
     match(data, [p for p in pattern.split("/") if p])
     return data
@@ -197,132 +230,3 @@ def merge_and_explode(*dicts: dict) -> dict:
         merged = deep_merge(merged, nxt)
 
     return merged
-
-
-# FOR TESTING
-# TODO turn into proper CI test
-if __name__ == "__main__":
-    import copy
-
-    data = {
-        "**": {
-            "no": "dstar",
-            "test": "dstar",
-        },
-        "a": {
-            "b": {
-                "c": "hit",
-                "d": "excl",
-            },
-            "x": "excl",
-        },
-        "a/b": {
-            "c": "hit2",
-            "d": "excl",
-        },
-        "docs": {
-            "readme": "hit",
-            "guide": "hit",
-        },
-        "logs": {
-            "2024": {
-                "jan": "hit",
-                "feb": "hit",
-            }
-        },
-        "other": "excl",
-    }
-
-    cases = [
-        (
-            "a",
-            "get all of a, but also a/b",
-            {
-                "**": {
-                    "no": "dstar",
-                    "test": "dstar",
-                },
-                "a": {"b": {"c": "hit", "d": "excl"}, "x": "excl"},
-                "a/b": {"c": "hit2", "d": "excl"},
-            },
-        ),
-        (
-            "a/b/c",
-            "exact match + sibling exclusion",
-            {
-                "**": {
-                    "no": "dstar",
-                    "test": "dstar",
-                },
-                "a": {"b": {"c": "hit"}},
-                "a/b": {"c": "hit2"},
-            },
-        ),
-        (
-            "a/b/*",
-            "terminal wildcard",
-            {
-                "**": {
-                    "no": "dstar",
-                    "test": "dstar",
-                },
-                "a": {"b": {"c": "hit", "d": "excl"}},
-                "a/b": {"c": "hit2", "d": "excl"},
-            },
-        ),
-        (
-            "logs/**",
-            "double-star matches all descendants",
-            {
-                "**": {
-                    "no": "dstar",
-                    "test": "dstar",
-                },
-                "logs": {"2024": {"jan": "hit", "feb": "hit"}},
-            },
-        ),
-        (
-            "*/b/c",
-            "star with specific child",
-            {
-                "a": {"b": {"c": "hit"}},
-                "a/b": {"c": "hit2"},
-            },
-        ),
-        (
-            "**/test",
-            "double-star with specific child",
-            {
-                "**": {
-                    "test": "dstar",
-                }
-            },
-        ),
-        (
-            "z",
-            "only wildcards for unknown key",
-            {
-                "**": {
-                    "no": "dstar",
-                    "test": "dstar",
-                }
-            },
-        ),
-    ]
-
-    passed = 0
-    failed = 0
-    for pattern, desc, expected in cases:
-        result = glob_dict(copy.deepcopy(data), pattern)
-        ok = result == expected
-        status = "PASS" if ok else "FAIL"
-        print(f"[{status}] ({pattern})  {desc}")
-        if not ok:
-            print(f"       expected: {expected}")
-            print(f"       got:      {result}")
-            failed += 1
-        else:
-            passed += 1
-
-    print(f"\n{passed}/{passed + failed} passed")
-    print("\nmerge_dicts:", merge_and_explode(data))

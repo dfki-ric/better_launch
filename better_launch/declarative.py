@@ -21,9 +21,6 @@ def _execute_toml(
     **kwargs,
 ) -> dict[str, Any]:
     """Execute each call table and apply substitutions."""
-    if BetterLaunch.instance():
-        raise RuntimeError("BetterLaunch has already been initialized")
-
     # Apply any launch arguments, but prevent overriding call tables
     for key, val in kwargs.items():
         toml_val = toml.get(key)
@@ -32,10 +29,9 @@ def _execute_toml(
 
         toml[key] = val
 
-    # Initialize the launcher instance
+    # Initialize the launcher instance, or reuse it when included
     bl = BetterLaunch()
 
-    #
     contexts = {
         "betterlaunch": {
             # instance functions
@@ -60,16 +56,22 @@ def _execute_toml(
             if not name.startswith("_")
         },
     }
-    results = dict(bl.launch_args)
+    # Only the passed args, an includer's launch args must not leak into our context
+    results = dict(kwargs)
 
-    def sanitize(data: dict) -> None:
-        # Remove the comment keys that we kept in order to create help texts and such
-        data.pop("__comment__", None)
-        for key, val in toml.items():
-            if isinstance(val, dict):
-                for key in list(val.keys()):
-                    if key.startswith("__comment_"):
-                        del val[key]
+    def sanitize(data: dict | list) -> None:
+        # Remove the comment keys that we kept in order to create help texts and such,
+        # including those of nested tables like children
+        items = data.values() if isinstance(data, dict) else data
+        for item in items:
+            if isinstance(item, (dict, list)):
+                sanitize(item)
+
+        if isinstance(data, dict):
+            for key in [
+                k for k in data if k.startswith("__comment") and k.endswith("__")
+            ]:
+                del data[key]
 
     def substitute_all(value: Any):
         if isinstance(value, dict):
@@ -149,7 +151,6 @@ def _execute_toml(
                     )
 
                 for subkey, child in children.items():
-                    sanitize(child)
                     exec_request(subkey, child)
 
     # Execute the call tables
@@ -194,6 +195,42 @@ def _get_toml_args(toml: dict) -> list[DeclaredArg]:
         )
 
     return args
+
+
+def include_toml(path: str, include_args: dict[str, Any]) -> None:
+    """Execute a TOML launchfile included from another launchfile. Like for python includes, only
+    declared launch args are passed on unless `bl_allow_kwargs` is set.
+
+    Parameters
+    ----------
+    path : str
+        Path to the TOML launchfile.
+    include_args : dict[str, Any]
+        Launch arguments to pass.
+
+    Raises
+    ------
+    ValueError
+        If any launch arguments required by the launchfile are missing.
+    """
+    toml = load_toml(path)
+    declared = {a.name: a for a in _get_toml_args(toml)}
+
+    if toml.get("bl_allow_kwargs", False):
+        args = dict(include_args)
+    else:
+        args = {k: v for k, v in include_args.items() if k in declared}
+
+    missing = [
+        name
+        for name, arg in declared.items()
+        if arg.default is DeclaredArg._undefined and name not in args
+    ]
+    if missing:
+        raise ValueError(f"Missing launch args for {path}: {missing}")
+
+    eval_mode = EvalMode(toml.get("bl_eval_mode", "none"))
+    _execute_toml(toml, eval_mode, **args)
 
 
 def launch_toml(

@@ -110,12 +110,14 @@ Under the hood, TOML launchfiles result in calls to the `BetterLaunch` singleton
 > [!IMPORTANT]
 > Please [see this document](CONTRIBUTING.md) if you're planning to make PR!
 
-*Author:* [Nikolas Dahn](https://github.com/ndahn/)
+__Author:__ [Nikolas Dahn](https://github.com/ndahn/)
 
-*Testing & Feedback:*
+__Testing & Feedback:__
 - [Tom Creutz](https://github.com/tomcreutz)
 - [Prithvi Sanghamreddy](https://github.com/Prithvi-Sanghamreddy)
 - [Sebastian Kasperski](https://github.com/skasperski)
+
+__AI usage:__ 95% of *better_launch* was written by me without the use of AI, and I intend to maintain that ratio, with one exception: I have now started using Claude for writing automated tests and discovering bugs.
 
 *better_launch* was initiated and is currently developed at the [Robotics Innovation Center](http://robotik.dfki-bremen.de/en/startpage.html) of the [German Research Center for Artificial Intelligence (DFKI)](http://www.dfki.de) in Bremen.
 

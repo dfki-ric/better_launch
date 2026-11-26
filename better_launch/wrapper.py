@@ -1,4 +1,4 @@
-from typing import Callable
+from typing import Callable, Literal, get_origin, get_args
 import os
 import sys
 import builtins
@@ -25,7 +25,6 @@ from better_launch.utils.click import (
     split_bl_settings,
     get_click_launch_command,
 )
-from better_launch.ros import logging as roslog
 
 
 _is_launcher_defined = "__better_launch_this_defined"
@@ -94,18 +93,21 @@ def launch_this(
     }
 
     def decoration_helper(func):
-        sig = inspect.signature(func)
+        try:
+            # Resolves string annotations, e.g. from `from __future__ import annotations`
+            sig = inspect.signature(func, eval_str=True)
+        except Exception:
+            # Annotations may name things that only exist for type checkers
+            sig = inspect.signature(func)
+
         declared_args = _get_declared_args(sig, func.__doc__)
-
-        func_doc = doc.parse(func.__doc__)
-
         argspec = inspect.getfullargspec(func)
         allow_kwargs = argspec[2] is not None
 
         return _exec_launch_func(
             func,
             declared_args,
-            func_doc,
+            func.__doc__,
             settings=settings,
             join=join,
             manage_foreign_nodes=manage_foreign_nodes,
@@ -155,7 +157,7 @@ def _init_signal_handlers() -> None:
     signal.signal(signal.SIGINT, sigint_handler)
 
     if platform.system() == "Windows":
-        signal.signal(signal.SIGQUIT, sigterm_handler)
+        signal.signal(signal.SIGBREAK, sigterm_handler)
     else:
         signal.signal(signal.SIGTERM, sigterm_handler)
 
@@ -173,6 +175,10 @@ def _get_declared_args(
 
     # Create CLI options for click
     for param in signature.parameters.values():
+        # *args and **kwargs are not launch args
+        if param.kind in (param.VAR_POSITIONAL, param.VAR_KEYWORD):
+            continue
+
         ptype = None
         default = DeclaredArg._undefined
 
@@ -288,7 +294,7 @@ def _exec_launch_func(
             init_settings(settings)
 
             # TODO Maybe we shouldn't?
-            init_logging(roslog.launch_config)
+            init_logging()
 
             _expose_ros2_launch_function(launch_func, declared_args)
             return
@@ -298,7 +304,7 @@ def _exec_launch_func(
     @click.pass_context
     def run(ctx: click.Context, *args, **kwargs):
         init_settings(settings, split_bl_settings(kwargs))
-        init_logging(roslog.launch_config)
+        init_logging()
 
         if allow_kwargs:
             # If the launch func defines a **kwarg we can pass all extra arguments to it, with
@@ -378,7 +384,7 @@ def _exec_launch_func(
 
 
 def _convert_launch_arg(value: str, ptype: type) -> object:
-    """Convert a launch argument provided by ROS2 to a python value, using the declared type of the parameter it will be passed to. Bools accept `true`/`false`, `1`/`0`, `yes`/`no` and `on`/`off` case-insensitively. Any other type is parsed with `literal_eval`, keeping the original string if that fails.
+    """Convert a launch argument provided by ROS2 to a python value, using the declared type of the parameter it will be passed to. Bools accept `true`/`false`, `1`/`0`, `yes`/`no` and `on`/`off` case-insensitively. Strings are kept as they are, ints, floats and `Literal`s are converted just like on the command line. Any other type is parsed with `literal_eval`, keeping the original string if that fails.
 
     Parameters
     ----------
@@ -395,7 +401,7 @@ def _convert_launch_arg(value: str, ptype: type) -> object:
     Raises
     ------
     ValueError
-        If `ptype` is bool and `value` is not a recognized bool spelling.
+        If `value` cannot be converted to `ptype` (bool, int, float or Literal).
     """
     if ptype is bool:
         if isinstance(value, bool):
@@ -416,6 +422,23 @@ def _convert_launch_arg(value: str, ptype: type) -> object:
             return bool_strings[str(value).strip().lower()]
         except KeyError:
             raise ValueError(f"Cannot interpret '{value}' as a bool") from None
+
+    if ptype is str:
+        return value
+
+    if ptype in (int, float):
+        try:
+            return ptype(value)
+        except ValueError:
+            raise ValueError(
+                f"Cannot interpret '{value}' as {ptype.__name__}"
+            ) from None
+
+    if get_origin(ptype) is Literal:
+        for choice in get_args(ptype):
+            if str(choice) == str(value):
+                return choice
+        raise ValueError(f"'{value}' is not one of {get_args(ptype)}")
 
     try:
         return literal_eval(value)
@@ -480,7 +503,7 @@ def _expose_ros2_launch_function(
             # We must stay alive until the last node has exited
             bl = BetterLaunch.instance()
             if bl:
-                while any([n for n in bl.get_nodes() if n.is_running]):
+                while not all(n.is_finished for n in bl.get_nodes()):
                     await asyncio.sleep(0.1)
 
         # A bit of an obscure one, but this way we can stay alive even when all other launch

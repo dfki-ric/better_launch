@@ -178,6 +178,18 @@ class LifecycleManager:
         """
         return self._current_ros_state
 
+    def get_ros2_lifecycle_state(self, timeout: float = 10.0) -> str:
+        from better_launch import BetterLaunch
+
+        bl = BetterLaunch.instance()
+        ret = bl.call_service(
+            f"{self._node.fullname}/get_state",
+            "lifecycle_msgs/srv/GetState",
+            timeout=timeout,
+        )
+
+        return ret.current_state.label
+
     def transition(self, target_stage: LifecycleStage | str) -> bool:
         """Transition the managed node into the target lifecycle stage. Does nothing if the node is already in the desired stage. 
         

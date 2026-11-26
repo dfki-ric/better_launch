@@ -28,8 +28,7 @@ Launchfiles written for better_launch automatically expose a `generate_launch_de
 - Running tests requires a ROS2 installation in the current environment
 - The ROS2 workspace is usually symlinked, so while changes to existing files are immediately live, adding or deleting files will require a rebuild of the package in question
 - If there is a `build.sh` or `ws-build.sh` script it should be used, otherwise use `colcon build --packages-select <package>` from the workspace root
-- Run tests via `colcon test --packages-select better_launch`
-- Examine test results with `colcon test-result --all`
+- Tests are documented in [tests/README.md](tests/README.md), with a separte file documenting known gaps and defects
 
 # Important
 - better_launch must remain cross-platform compatible

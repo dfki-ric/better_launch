@@ -3,8 +3,7 @@ import signal
 import time
 from fnmatch import fnmatch
 
-import better_launch.ros.logging as roslog
-from better_launch.utils.better_logging import LogSink, configure_logger
+from better_launch.utils.better_logging import LogSink, DEFAULT_OUTPUT, get_logger
 from better_launch.elements.lifecycle_manager import LifecycleManager
 
 
@@ -22,7 +21,7 @@ class AbstractNode:
         params: str | dict[str, Any] = None,
         param_files: str | list[str] = None,
         *,
-        output: LogSink | Iterable[LogSink] | Iterable[str] | str = LogSink.SCREEN,
+        output: LogSink | Iterable[LogSink] | Iterable[str] | str = DEFAULT_OUTPUT,
     ):
         """Base class for all node-like objects.
 
@@ -78,8 +77,7 @@ class AbstractNode:
         self._param_files: list[str] = param_files or []
         self._lifecycle_manager: LifecycleManager = None
 
-        self.logger = roslog.get_logger(self.fullname)
-        configure_logger(self.logger, output)
+        self.logger = get_logger(self.fullname, output)
 
     @property
     def node_id(self) -> int:
@@ -198,6 +196,15 @@ class AbstractNode:
                         if not fnmatch(self.namespace, ns_qualifier):
                             return
 
+                        if (
+                            drop_qualifiers
+                            and node_qualifier
+                            and not fnmatch(self.name, node_qualifier)
+                        ):
+                            # Unqualified this param would apply to us, but it is meant for
+                            # another node
+                            return
+
                         if not drop_qualifiers and node_qualifier:
                             # On the command line ROS only allows the name for qualification,
                             # which is fine since we already used the full qualifier for matching
@@ -212,6 +219,11 @@ class AbstractNode:
 
         delve(self.params, "")
         return ret
+
+    @property
+    def is_finished(self) -> bool:
+        """Whether this node is not running and will not be restarted by itself (e.g. through a respawn)."""
+        return not self.is_running
 
     def join(self, timeout: float = None) -> None:
         """Join this node and return once it is shut down. Return immediately if it is not running.
@@ -233,7 +245,7 @@ class AbstractNode:
         raise NotImplementedError()
 
     def shutdown(
-        self, reason: str, timeout: float = 0.0, signum: int = signal.SIGTERM
+        self, reason: str, timeout: float = 0.0, signum: int = signal.SIGINT
     ) -> None:
         """Shutdown this node. Once this succeeds, [is_running][] will return False.
 

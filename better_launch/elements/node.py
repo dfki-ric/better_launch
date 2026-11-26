@@ -5,7 +5,6 @@ import platform
 import signal
 import traceback
 import time
-import re
 import logging
 import threading
 import subprocess
@@ -15,8 +14,16 @@ from pprint import pformat
 import json
 import shlex
 
-from better_launch.utils.better_logging import LogSink, ROSLOG_PATTERN_BL
+from better_launch.utils.better_logging import (
+    LogSink,
+    DEFAULT_OUTPUT,
+    ROS_LOG_ENV,
+    get_interrupting_exception,
+    parse_output,
+    make_output_record,
+)
 from better_launch.utils.processes import spawn_node_process, shutdown_process, FORCE_KILL
+from better_launch.utils.settings import get_settings
 from .abstract_node import AbstractNode
 from .live_params_mixin import LiveParamsMixin
 from .lifecycle_manager import LifecycleStage
@@ -41,7 +48,7 @@ class Node(AbstractNode, LiveParamsMixin):
         env: dict[str, str] = None,
         isolate_env: bool = False,
         log_level: int = logging.INFO,
-        output: LogSink | Iterable[LogSink] | Iterable[str] | str = LogSink.SCREEN,
+        output: LogSink | Iterable[LogSink] | Iterable[str] | str = DEFAULT_OUTPUT,
         on_exit: Callable = None,
         max_respawns: int = 0,
         respawn_delay: float = 0.0,
@@ -95,9 +102,9 @@ class Node(AbstractNode, LiveParamsMixin):
         raw : bool, optional
             If True, don't treat the executable as a ROS2 node and avoid passing it any command line arguments except those specified.
         remap_qualifier : str, optional
-            Additional qualifier that will precede the node's `__ns` and `__name` remap rules. Should be the original name of the node (i.e. whatever its default name is) and can be qualified with a namespace. Useful to prevent multiple nodes with the same name when a process can have more than one node (e.g. `controller_manager`). See `this ROS2 design doc <https://design.ros2.org/articles/static_remapping.html#how-the-syntax-works`_ for more information.
+            Makes the node's name remap rule only apply to the node with this name. Should be the original name of the node (i.e. whatever its default name is). The `__ns` rule is qualified with the node's new name instead, as ROS2 matches all other remaps against the already remapped name. Useful to prevent multiple nodes with the same name when a process can have more than one node (e.g. `controller_manager`). See `this ROS2 design doc <https://design.ros2.org/articles/static_remapping.html#how-the-syntax-works`_ for more information.
         qualify_all_remaps : bool, optional
-            If True, apply the `remap_qualifier` to all remaps that are not already qualified.
+            If True and a `remap_qualifier` is given, all remaps that are not already qualified will only apply to this node.
         """
         super().__init__(
             package,
@@ -143,6 +150,11 @@ class Node(AbstractNode, LiveParamsMixin):
         self._respawn_retries = 0
         self._process: subprocess.Popen = None
         self._on_exit_callback = on_exit
+        # Set by shutdown so that a deliberate stop is not respawned
+        self._stopping = False
+        # Set while there is no process and none will be respawned
+        self._finished = threading.Event()
+        self._finished.set()
         self.raw = raw
         self.remap_qualifier = remap_qualifier
         self.qualify_all_remaps = qualify_all_remaps
@@ -158,31 +170,32 @@ class Node(AbstractNode, LiveParamsMixin):
     def is_running(self) -> bool:
         return self._process is not None and self._process.poll() is None
 
+    @property
+    def is_finished(self) -> bool:
+        return self._finished.is_set()
+
     def join(self, timeout: float = None) -> int:
-        """Wait for the underlying process to terminate and return its exit code. Returns immediately if the process is not running.
+        """Wait until the node's process has terminated and will not be respawned, then return its exit code. Returns immediately if the node is not running.
 
         Parameters
         ----------
         timeout : float, optional
-            How long to wait for the process to finish. Wait forever if None.
+            How long to wait for the node to finish. Wait forever if None.
 
         Returns
         -------
         int
-            The exit code of the process, or None if it is already terminated.
+            The exit code of the last process, or None if the node was never started.
 
         Raises
         ------
         TimeoutError
-            If a timeout was specified and the process is still running by the time the timeout expires.
+            If a timeout was specified and the node has not finished by the time the timeout expires.
         """
-        proc = self._process
-        if proc:
-            try:
-                # Seems to work here despite setpgrp?
-                return proc.wait(timeout)
-            except subprocess.TimeoutExpired as e:
-                raise TimeoutError from e
+        if not self._finished.wait(timeout):
+            raise TimeoutError(f"Node {self} did not finish within {timeout}s")
+
+        return self._process.returncode if self._process else None
 
     def start(self) -> None:
         from better_launch import BetterLaunch
@@ -197,6 +210,9 @@ class Node(AbstractNode, LiveParamsMixin):
         if self.is_running:
             self.logger.warning(f"Node {self} is already started")
             return
+
+        self._stopping = False
+        self._finished.clear()
 
         try:
             cmd = launcher.find(f"{self.package}/lib", self.executable)
@@ -214,13 +230,6 @@ class Node(AbstractNode, LiveParamsMixin):
                 # Special args and remaps
                 # https://github.com/ros2/launch_ros/blob/rolling/launch_ros/launch_ros/actions/node.py
 
-                # Qualifier to create node-specific remaps
-                qualifier = ""
-                if self.remap_qualifier:
-                    qualifier = self.remap_qualifier
-                    if not qualifier.endswith(":"):
-                        qualifier += ":"
-
                 # Why do I hear mad hatter music???
                 # See https://docs.ros.org/en/jazzy/How-To-Guides/Node-arguments.html
                 remaps = {}
@@ -231,11 +240,13 @@ class Node(AbstractNode, LiveParamsMixin):
                 remaps.update(self.remaps)
 
                 for src, dst in remaps.items():
-                    if qualifier:
-                        if src in ("__ns", "__node", "__name"):
-                            src = qualifier + src
-                        elif self.qualify_all_remaps and ":" not in src:
-                            src = qualifier + src
+                    if self.remap_qualifier:
+                        # ROS2 matches the name remap against the node's original name, but all
+                        # other remaps against its new name
+                        if src in ("__node", "__name"):
+                            src = f"{self.remap_qualifier.rstrip(':')}:{src}"
+                        elif src == "__ns" or (self.qualify_all_remaps and ":" not in src):
+                            src = f"{self.name}:{src}"
 
                     final_cmd.extend(["-r", f"{src}:={dst}"])
 
@@ -267,7 +278,8 @@ class Node(AbstractNode, LiveParamsMixin):
             if self.isolate_env:
                 final_env = self.env
             else:
-                final_env = dict(os.environ) | self.env
+                # Ask ROS2 nodes for a log format we can parse, unless overridden
+                final_env = dict(os.environ) | ROS_LOG_ENV | self.env
 
             # All args must be strings
             final_cmd = [str(s) for s in final_cmd]
@@ -307,170 +319,137 @@ class Node(AbstractNode, LiveParamsMixin):
             self.logger.error(
                 f"An exception occurred while executing process:\n{traceback.format_exc()}"
             )
+            self._finished.set()
 
     def _watch_process(
         self,
         process: subprocess.Popen,
     ) -> None:
-        # Non-blocking reads might miss some output, so we use blocking reads in
-        # separate threads instead
-        stdout_queue = queue.Queue()
-        stderr_queue = queue.Queue()
+        # Non-blocking reads might miss some output, so we use blocking reads in separate threads
+        # instead. Both streams feed the same queue, so that we can wait for output without
+        # polling, as polling would make every idle process cost CPU time.
+        lines = queue.Queue()
 
-        # Same pattern as what our PrettyLogFormatter is looking for
-        ros_message_pattern = re.compile(ROSLOG_PATTERN_BL)
-
-        def read_stream(stream, q):
+        def read_stream(stream, name: str):
             try:
-                while True:
-                    line = stream.readline()
-                    if not line:  # EOF
-                        break
-                    q.put(line.rstrip("\n\r"))
+                for line in iter(stream.readline, ""):
+                    lines.put((name, line.rstrip("\n\r")))
             except Exception:
-                # Signal error/EOF
-                q.put(None)
+                pass
+            finally:
+                # The watcher only finishes once every stream has signalled EOF or an error
+                lines.put((name, None))
 
-        def collect_bundle(q):
+        def collect_bundles() -> dict[str, list[str]]:
             nonlocal active_streams
-            try:
-                line = q.get(timeout=0.1)
+            bundles = {"stdout": [], "stderr": []}
+
+            # Block until there is output, then collect what arrives right after, as it may
+            # belong to the same message. Limit how long we collect so that continuous output
+            # is not delayed indefinitely.
+            name, line = lines.get()
+            deadline = time.monotonic() + 0.1
+            while True:
                 if line is None:
                     active_streams -= 1
-                    return
-
-                # Collect any additional lines that arrive immediately
-                bundle = [line]
-                while True:
-                    try:
-                        # Very short timeout to check for more lines
-                        next_line = q.get(timeout=0.01)
-                        if next_line is None:  # EOF
-                            active_streams -= 1
-                            break
-
-                        bundle.append(next_line)
-                    except queue.Empty:
-                        # No more lines immediately available
-                        break
-
-                return bundle
-            except queue.Empty:
-                pass
-
-        # TODO could be nice, but suppressing output should be a user choice
-        def filter_tracebacks(bundle: list[str]) -> list[str]:
-            ret = []
-            tb = []
-
-            for s in bundle:
-                if s.startswith("Traceback (most recent call last):"):
-                    if tb:
-                        ret.append("\n".join(tb))
-                        tb.clear()
-
-                    tb.append(s)
-                elif tb:
-                    if not s.startswith(" "):
-                        if "ExternalShutdownException" in s:
-                            tb.clear()
-                            ret.append("Node is shutting down: ExternalShutdownException")
-                        elif "KeyboardInterrupt" in s:
-                            tb.clear()
-                            ret.append("Node is shutting down: KeyboardInterrupt")
-                        else:
-                            tb.append(s)
-                    else:
-                        tb.append(s)
                 else:
-                    ret.append(s)
+                    bundles[name].append(line)
 
-            if tb:
-                ret.append("\n".join(tb))
+                if time.monotonic() > deadline:
+                    break
+                try:
+                    name, line = lines.get(timeout=0.01)
+                except queue.Empty:
+                    break
 
-            return ret
+            return bundles
 
-        def log_bundle(bundle: list[str], level: int):
-            # When receiving multiple lines of text at ones it is not guaranteed that they belong
-            # together - we don't know if they were generated by a single log call or multiple.
-            # By looking for our special pattern we can identify new log calls and emit them as
-            # separate messages.
-            seg = []
-            for line in bundle:
-                if seg and ros_message_pattern.search(line):
-                    # Emit and start a new record
-                    self.logger.log(level, "\n".join(seg))
-                    seg = [line]
-                else:
-                    seg.append(line)
-            if seg:
-                self.logger.log(level, "\n".join(seg))
+        def log_bundle(bundle: list[str], stream: str):
+            # Lines arriving together may belong to one or several log calls, parse_output
+            # splits them into separate messages
+            quiet = self._stopping and get_settings().quiet_shutdown
+
+            for level, created, source, msg in parse_output(bundle):
+                if quiet and level is None:
+                    exception = get_interrupting_exception(msg)
+                    if exception:
+                        # Many nodes don't handle being interrupted, which is expected here
+                        self.logger.debug(msg)
+                        self.logger.info(f"Stopped by {exception}")
+                        continue
+
+                # Processes may host several nodes, e.g. a container its components
+                name = source or self.logger.name
+                record = make_output_record(name, level, created, msg, stream)
+                self.logger.handle(record)
 
         # Output collection threads
-        stdout_thread = threading.Thread(
-            target=read_stream,
-            args=(process.stdout, stdout_queue),
-            daemon=True,
-        )
-        stderr_thread = threading.Thread(
-            target=read_stream,
-            args=(process.stderr, stderr_queue),
-            daemon=True,
-        )
-
-        stdout_thread.start()
-        stderr_thread.start()
+        for stream, name in ((process.stdout, "stdout"), (process.stderr, "stderr")):
+            threading.Thread(target=read_stream, args=(stream, name), daemon=True).start()
         active_streams = 2
 
         try:
             # No need to check whether the process is still running, the collection threads
             # will terminate once no more data can be collected and reduce active_streams
             while active_streams > 0:
-                out_bundle = collect_bundle(stdout_queue)
-                if out_bundle:
-                    log_bundle(out_bundle, logging.INFO)
-
-                err_bundle = collect_bundle(stderr_queue)
-                if err_bundle:
-                    # err_bundle = filter_tracebacks(err_bundle)
-                    log_bundle(err_bundle, logging.ERROR)
+                for name, bundle in collect_bundles().items():
+                    if bundle:
+                        log_bundle(bundle, name)
 
             returncode = process.poll()
 
             if returncode == 0:
                 self.logger.warning("Process has finished cleanly")
+            elif self._stopping and get_settings().quiet_shutdown:
+                self.logger.info(f"Process was stopped with exit code {returncode}")
             else:
                 self.logger.critical(f"Process has died with exit code {returncode}")
 
         finally:
             self.logger.info(f"Terminated: {self}")
+            self._handle_exit(process)
 
-            if self._on_exit_callback:
-                self._on_exit_callback()
+    def _handle_exit(self, process: subprocess.Popen) -> None:
+        from better_launch import BetterLaunch
 
-            # Respawn the process if necessary
-            from better_launch import BetterLaunch
+        def may_respawn() -> bool:
+            return not self._stopping and not BetterLaunch.instance().is_shutdown
 
-            if not BetterLaunch.instance().is_shutdown and (
-                self.max_respawns < 0 or self._respawn_retries < self.max_respawns
-            ):
-                self.logger.info(f"Restarting {repr(self)} after unexpected shutdown")
+        if may_respawn() and (
+            self.max_respawns < 0 or self._respawn_retries < self.max_respawns
+        ):
+            self.logger.info(f"Restarting {self!r} after unexpected shutdown")
 
-                self._respawn_retries += 1
-                if self.respawn_delay > 0.0:
-                    time.sleep(self.respawn_delay)
+            self._respawn_retries += 1
+            if self.respawn_delay > 0.0:
+                time.sleep(self.respawn_delay)
 
+            # A shutdown may have been requested while we were waiting
+            if may_respawn():
                 # Not nice: this will run start from the watcher thread, which will then create
                 # another watcher thread before this one here exits. Should be fine, just not
                 # elegant.
                 self.start()
+                if self._process is not process:
+                    # The new process' watcher takes over
+                    return
+
+        if self._on_exit_callback:
+            try:
+                self._on_exit_callback()
+            except Exception as e:
+                # Otherwise the node would never be finished and we could not shut down
+                self.logger.error(f"on_exit callback failed: {e}")
+
+        self._finished.set()
 
     def shutdown(
-        self, reason: str, timeout: float = 0.0, signum: int = signal.SIGTERM
+        self, reason: str, timeout: float = 0.0, signum: int = signal.SIGINT
     ) -> int:
         signame = signal.Signals(signum).name
         self.logger.warning(f"Shutting down node: {reason} ({signame})")
 
+        self._stopping = True
         try:
             return self._on_signal(signum, timeout)
         except subprocess.TimeoutExpired:

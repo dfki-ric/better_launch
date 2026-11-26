@@ -1,6 +1,7 @@
 from typing import Any, Type, Iterable, Callable, Literal, get_origin, get_args
 from dataclasses import dataclass, fields
 import click
+import docstring_parser
 
 from better_launch.utils.settings import (
     BetterLaunchSettings,
@@ -80,6 +81,27 @@ def split_bl_settings(kwargs: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def get_command_help(docstring: str) -> str:
+    """Extract the description from a launch function's docstring for use as a command's help text. Sections like `Parameters` are dropped, as they already appear as help for the individual options.
+
+    Parameters
+    ----------
+    docstring : str
+        The raw docstring.
+
+    Returns
+    -------
+    str
+        The short and long description separated by an empty line, or None if there is none.
+    """
+    if not docstring:
+        return None
+
+    parsed = docstring_parser.parse(docstring)
+    parts = [p for p in (parsed.short_description, parsed.long_description) if p]
+    return "\n\n".join(parts) or None
+
+
 def get_click_launch_command(
     cmd_name: str,
     launch_func: Callable,
@@ -89,7 +111,7 @@ def get_click_launch_command(
     allow_kwargs: bool = False,
 ) -> click.Command:
     click_cmd = click.Command(
-        cmd_name, callback=launch_func, params=options, help=cmd_help
+        cmd_name, callback=launch_func, params=options, help=get_command_help(cmd_help)
     )
 
     if allow_kwargs:

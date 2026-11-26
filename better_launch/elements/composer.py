@@ -6,7 +6,7 @@ from threading import Event
 from rclpy import Parameter
 # NOTE message types are imported late because the composer is not always used
 
-from better_launch.utils.better_logging import LogSink
+from better_launch.utils.better_logging import LogSink, DEFAULT_OUTPUT
 from .abstract_node import AbstractNode
 from .live_params_mixin import LiveParamsMixin
 from .lifecycle_manager import LifecycleStage
@@ -21,7 +21,7 @@ class Component(AbstractNode, LiveParamsMixin):
         name: str,
         namespace: str,
         *,
-        output: LogSink | Iterable[LogSink] | Iterable[str] | str = LogSink.SCREEN,
+        output: LogSink | Iterable[LogSink] | Iterable[str] | str = DEFAULT_OUTPUT,
         remaps: dict[str, str] = None,
         params: str | dict[str, Any] = None,
     ):
@@ -123,7 +123,7 @@ class Component(AbstractNode, LiveParamsMixin):
         )
         self._terminated_event.clear()
 
-    def shutdown(self, reason: str, timeout: float = 0.0, signum: int = signal.SIGTERM) -> None:
+    def shutdown(self, reason: str, timeout: float = 0.0, signum: int = signal.SIGINT) -> None:
         """Unload this component if it was loaded.
 
         Parameters
@@ -199,7 +199,7 @@ class Composer(AbstractNode):
         wrapped_node: AbstractNode,
         *,
         component_remaps: dict[str, str] = None,
-        output: LogSink | Iterable[LogSink] | Iterable[str] | str = LogSink.SCREEN,
+        output: LogSink | Iterable[LogSink] | Iterable[str] | str = DEFAULT_OUTPUT,
     ):
         """A composer is a special ROS2 node that can host other nodes ([Component][]) within the same process, reducing overhead and enabling efficient intra process communication for message exchange.
 
@@ -320,7 +320,7 @@ class Composer(AbstractNode):
                 srv = bl.service_client(topic, srv_type, timeout=service_timeout)
                 srv.destroy()
 
-    def shutdown(self, reason: str, timeout: float = None, signum: int = signal.SIGTERM) -> None:
+    def shutdown(self, reason: str, timeout: float = None, signum: int = signal.SIGINT) -> None:
         """This will shutdown the composer node. Unloading any loaded components is left to the actual composer implementation.
 
         Parameters

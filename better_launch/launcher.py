@@ -56,18 +56,23 @@ from better_launch.elements import (
     get_package_for_path,
     find_foreign_nodes,
 )
+from better_launch.elements.ros2_launch_wrapper import redirect_ros2_launch_logs
 from better_launch.utils.introspection import (
     find_function_frame,
     find_calling_frame,
     find_launchthis_function,
 )
 from better_launch.utils.settings import get_settings, severity_to_loglevel
-from better_launch.utils.better_logging import LogSink
+from better_launch.utils.better_logging import (
+    LogSink,
+    DEFAULT_OUTPUT,
+    get_logger,
+    get_log_dir,
+)
 from better_launch.utils.random_names import get_unique_word
 from better_launch.utils.glob_dict import glob_dict
 from better_launch.utils.processes import find_process_for_node
 from better_launch.ros.ros_adapter import ROSAdapter
-from better_launch.ros import logging as roslog
 
 _bl_singleton_instance = "__better_launch_instance"
 _bl_include_args = "__better_launch_include_args"
@@ -161,8 +166,8 @@ class BetterLaunch(metaclass=BetterLaunchMeta):
                 BetterLaunch._launchfile = frame.filename
             name = os.path.basename(BetterLaunch._launchfile)
 
-        # roslog.launch_config must be setup before instantiation of BetterLaunch
-        self.logger = roslog.get_logger(name)
+        # init_logging must have been called before instantiation of BetterLaunch
+        self.logger = get_logger(name)
 
         if launch_args is not None:
             BetterLaunch._launch_func_args = launch_args
@@ -215,7 +220,7 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
 {self.launchfile}
 
 \x1b[94;20mLogs:\x1b[0m
-{roslog.launch_config.log_dir}
+{get_log_dir()}
 
 \x1b[94;20mTakeoff in 3... 2... 1...\x1b[0m
 
@@ -256,7 +261,8 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
                     include_foreign=False,
                 )
 
-                if all(not n.is_running for n in nodes):
+                # Nodes about to be respawned are not finished yet
+                if all(n.is_finished for n in nodes):
                     self.shutdown("all nodes have stopped")
                     break
 
@@ -274,7 +280,7 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
                 pass
 
         print(
-            f"\n => \x1b[94;20mReminder:\x1b[0m log files were saved at {roslog.launch_config.log_dir}"
+            f"\n => \x1b[94;20mReminder:\x1b[0m log files were saved at {get_log_dir()}"
         )
 
     def get_unique_name(self, name: str = "", check_running_nodes: bool = True) -> str:
@@ -354,15 +360,16 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
         list[AbstractNode]
             A list of all nodes, sorted by when they were added.
         """
-        nodes = []
-        groups = self.get_groups()
+        # Node ids reflect the order of creation, regardless of the groups nodes live in
+        group_nodes = [n for g in self.get_groups() for n in g.nodes]
+        group_nodes.sort(key=lambda n: n.node_id)
 
-        for g in groups:
-            for n in g.nodes:
-                nodes.append(n)
-                if include_components and isinstance(n, Composer):
-                    # Components may have been added from outside (e.g. ros2 control load)
-                    nodes.extend(n.managed_components)
+        nodes = []
+        for n in group_nodes:
+            nodes.append(n)
+            if include_components and isinstance(n, Composer):
+                # Components may have been added from outside (e.g. ros2 control load)
+                nodes.extend(n.managed_components)
 
         if include_launch_service and self._ros2_launcher:
             nodes.append(self._ros2_launcher)
@@ -572,7 +579,8 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
 
         g = self.group_root
 
-        for part in namespace.split("/"):
+        # Skip empty parts, e.g. from a leading '/' of an absolute namespace
+        for part in [p for p in namespace.split("/") if p]:
             child = g.children.get(part)
             if not child:
                 if not create:
@@ -601,13 +609,15 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
             try:
                 self.logger.critical("(SIGTERM) received again, terminating process")
             finally:
-                sys.exit(-1)
+                # Calling sys.exit would only raise an exception in this thread
+                os._exit(-1)
 
         self._sigterm_received = True
-        self.logger.error("Using (SIGTERM) can result in orphaned processes!")
-
-        # Final chance for the processes to shut down, but we will no longer wait
-        self.shutdown("received (SIGTERM)", 0.0, signal.SIGTERM)
+        self.logger.warning("Received (SIGTERM), shutting down child processes...")
+        # Like ROS2 launch we stop nodes with SIGINT, as rclpy nodes may crash on SIGTERM
+        self.shutdown(
+            "received (SIGTERM)", get_settings().force_kill_delay, signal.SIGINT
+        )
 
         if not self.is_shutdown:
             self._shutdown_future.cancel()
@@ -628,7 +638,7 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
         self._shutdown_callbacks.append(callback)
 
     def shutdown(
-        self, reason: str = None, timeout: float = 3.0, signum: int = signal.SIGTERM
+        self, reason: str = None, timeout: float = 3.0, signum: int = signal.SIGINT
     ) -> None:
         """Ask all nodes to shutdown and terminate the internal ROS2 thread. Any subsequent calls to BetterLaunch member functions, including this one, may fail. This will typically be called when you want to terminate your launch file.
 
@@ -1071,8 +1081,8 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
             depth=queue_size or 10,
             reliability=reliability,
             durability=durability,
-            lifespan=Duration(seconds=deadline),
-            deadline=Duration(seconds=lifespan),
+            lifespan=Duration(seconds=lifespan),
+            deadline=Duration(seconds=deadline),
             liveliness=liveliness,
             liveliness_lease_duration=Duration(seconds=alive_timeout),
         )
@@ -1615,7 +1625,7 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
         *,
         env: dict[str, str] = None,
         isolate_env: bool = False,
-        output: LogSink | Iterable[LogSink] | Iterable[str] | str = LogSink.SCREEN,
+        output: LogSink | Iterable[LogSink] | Iterable[str] | str = DEFAULT_OUTPUT,
         anonymous: bool = False,
         on_exit: Callable = None,
         max_respawns: int = 0,
@@ -1640,7 +1650,7 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
         isolate_env : bool, optional
             If True, the process' env will not be inherited from the parent process and only those passed via `env` will be used.
         output : LogSink | Iterable[LogSink] | Iterable[str] | str, optional
-            Determines if and where this process' output should be directed. Defaults to `LogSink.SCREEN`.
+            Determines if and where this process' output should be directed. Defaults to the screen and the common log file.
         anonymous : bool, optional
             If True, the process name will be appended with a unique suffix to avoid name conflicts.
         on_exit : Callable, optional
@@ -1700,6 +1710,8 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
             respawn_delay=respawn_delay,
             use_shell=use_shell,
             autostart_process=autostart_process,
+            # Not a ROS2 node, so waiting for it to show up would only waste time
+            ros_waittime=None,
         )
 
     def node(
@@ -1718,7 +1730,7 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
         env: dict[str, str] = None,
         isolate_env: bool = False,
         log_level: int = logging.INFO,
-        output: LogSink | Iterable[LogSink] | Iterable[str] | str = LogSink.SCREEN,
+        output: LogSink | Iterable[LogSink] | Iterable[str] | str = DEFAULT_OUTPUT,
         anonymous: bool = False,
         hidden: bool = False,
         on_exit: Callable = None,
@@ -1794,9 +1806,9 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
         raw : bool, optional
             If True, don't treat the executable as a ROS2 node and avoid passing it any command line arguments except those specified.
         remap_qualifier : str, optional
-            Additional qualifier that will precede the node's `__ns` and `__name` remap rules. Should be the original name of the node (i.e. whatever its default name is) and can be qualified with a namespace. Useful to prevent multiple nodes with the same name when a process can have more than one node (e.g. `controller_manager`). See [this ROS2 design doc](https://design.ros2.org/articles/static_remapping.html#how-the-syntax-works) for more information.
+            Makes the node's name remap rule only apply to the node with this name. Should be the original name of the node (i.e. whatever its default name is). The `__ns` rule is qualified with the node's new name instead, as ROS2 matches all other remaps against the already remapped name. Useful to prevent multiple nodes with the same name when a process can have more than one node (e.g. `controller_manager`). See [this ROS2 design doc](https://design.ros2.org/articles/static_remapping.html#how-the-syntax-works) for more information.
         qualify_all_remaps : bool, optional
-            If True, apply the `remap_qualifier` to all remaps that are not already qualified.
+            If True and a `remap_qualifier` is given, all remaps that are not already qualified will only apply to this node.
 
         Returns
         -------
@@ -1885,7 +1897,7 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
         use_sim_time: bool = None,
         autostart_process: bool = True,
         ros_waittime: float = 3.0,
-        output: LogSink | Iterable[LogSink] | Iterable[str] | str = LogSink.SCREEN,
+        output: LogSink | Iterable[LogSink] | Iterable[str] | str = DEFAULT_OUTPUT,
     ) -> Generator[Composer, None, None]:
         """Creates a composer node which can be used to load [Component][]s. Components can be instantiated directly, or preferably via [component][]. Only components can reside within a composer.
 
@@ -2053,7 +2065,7 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
         ros_waittime: float = 3.0,
         lifecycle_waittime: float = 0.01,
         lifecycle_target: LifecycleStage | str = LifecycleStage.ACTIVE,
-        output: LogSink | Iterable[LogSink] | Iterable[str] | str = LogSink.SCREEN,
+        output: LogSink | Iterable[LogSink] | Iterable[str] | str = DEFAULT_OUTPUT,
         **extra_composer_args: dict[str, Any],
     ) -> Component:
         """Create a component and load it into an existing [compose][] context.
@@ -2223,9 +2235,9 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
         try:
             if file_path.lower().endswith(".toml"):
                 # TOML launchfile
-                from better_launch.declarative import _execute_toml
+                from better_launch.declarative import include_toml
 
-                _execute_toml(file_path, **include_args)
+                include_toml(file_path, include_args)
             elif file_path.lower().endswith(".py") and find_launchthis_function(
                 file_path
             ):
@@ -2252,6 +2264,7 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
 
     def _include_ros2_launchfile(self, file_path: str, **kwargs) -> None:
         # Delegate to ros2 launch service
+        redirect_ros2_launch_logs()
         from launch.actions import IncludeLaunchDescription
         from launch.launch_description_sources import (
             AnyLaunchDescriptionSource,
@@ -2333,7 +2346,7 @@ Please fasten your seatbelts and secure all baggage underneath your chair.
         self,
         name: str = "LaunchService",
         launchservice_args: list[str] = None,
-        output: LogSink | Iterable[LogSink] | Iterable[str] | str = LogSink.SCREEN,
+        output: LogSink | Iterable[LogSink] | Iterable[str] | str = DEFAULT_OUTPUT,
         start_immediately: bool = True,
     ) -> Ros2LaunchWrapper:
         """Create or retrieve a manager object that can be used for queueing ROS2 launch actions.
